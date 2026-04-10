@@ -1,0 +1,80 @@
+# Standing Desk Timer — Sit/Stand Reminder
+
+A macOS menu bar app that cycles between sitting (30 min) and standing (15 min) with native notifications and alarm sound.
+
+Built with Swift + SwiftUI + Swift Package Manager. No Xcode project file, no Developer account required.
+
+## Requirements
+
+- macOS 13 (Ventura) or newer
+- Xcode Command Line Tools (`xcode-select --install`)
+- Apple Silicon or Intel Mac
+
+## Installation
+
+```bash
+git clone <repo>
+cd StandingDeskTimer
+./build-and-run.sh
+```
+
+The script will:
+1. Build in Release mode via `swift build -c release`
+2. Package as a minimal `.app` bundle at `/tmp/StandingDeskTimer.app`
+3. Ad-hoc code sign (works without a paid Developer account)
+4. Launch the app
+
+On first launch, macOS will ask for notification permission. Allow it to receive alerts when cycles complete.
+
+## Usage
+
+- **Menu bar icon:** Shows current state (`S` = Sitting, `UP` = Standing, `||` = Paused) and countdown (`MM:SS`)
+- **Click icon:** Opens popover with controls
+- **Start:** Begin the 30-minute sitting cycle
+- **Pause:** Freeze the current countdown
+- **Switch Now:** Manually advance to the next cycle
+- **Quit:** Close the app (state is saved)
+
+## Timer Cycles
+
+| Phase | Duration |
+|-------|----------|
+| Sitting | 30 minutes |
+| Standing | 15 minutes |
+
+When a cycle ends:
+- Native macOS notification fires ("Time to stand up!" / "Time to sit down.")
+- System alert sound plays (3 beeps)
+- Timer automatically starts the next cycle
+
+## State Persistence
+
+Timer state is saved to:
+```
+~/Library/Application Support/StandingDeskTimer/state.json
+```
+
+When you reopen the app, it resumes from the saved state (adjusting for time elapsed while closed). The timer starts paused — press **Start** to resume.
+
+## Known Limitations
+
+- Requires macOS 13+
+- No auto-launch on login yet (launch manually or add to Login Items in System Settings)
+- No duration customization UI yet (edit `TimerEngine.swift` constants to change durations)
+- App lives at `/tmp/StandingDeskTimer.app` — re-run `build-and-run.sh` after a system restart
+
+## Future Ideas
+
+- Settings popover: adjust sit/stand durations
+- Launch at login via ServiceManagement
+- Smart desk API integration (auto-detect desk position)
+- Custom alarm sound support
+
+## Build Only (no launch)
+
+```bash
+cd StandingDeskTimer
+swift build -c release
+```
+
+Binary at: `.build/release/StandingDeskTimer`

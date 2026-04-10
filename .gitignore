@@ -1,0 +1,4 @@
+.build/
+*.o
+*.d
+Package.resolved
