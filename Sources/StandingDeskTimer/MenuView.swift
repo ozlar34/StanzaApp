@@ -14,19 +14,35 @@ struct MenuView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // State indicator with color dot
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(stateColor)
-                    .frame(width: 6, height: 6)
-                Text(stateTitle.uppercased())
-                    .font(.system(size: 11, weight: .medium, design: .default))
-                    .tracking(2)
-                    .foregroundColor(stateColor)
+            // Top row: state indicator (centered) + quit button (top-right)
+            ZStack {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(stateColor)
+                        .frame(width: 6, height: 6)
+                    Text(stateTitle.uppercased())
+                        .font(.system(size: 11, weight: .medium, design: .default))
+                        .tracking(2)
+                        .foregroundColor(stateColor)
+                }
+                .animation(.easeInOut(duration: 0.4), value: engine.state)
+
+                HStack {
+                    Spacer()
+                    Button(action: { NSApplication.shared.terminate(nil) }) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Quit")
+                }
             }
-            .padding(.top, 20)
+            .padding(.top, 14)
+            .padding(.horizontal, 10)
             .padding(.bottom, 8)
-            .animation(.easeInOut(duration: 0.4), value: engine.state)
 
             // Circular progress ring + countdown
             ZStack {
@@ -117,7 +133,7 @@ struct MenuView: View {
                 .buttonStyle(.plain)
 
                 Button(action: { engine.switchNow() }) {
-                    Image(systemName: "forward.end")
+                    Image(systemName: switchTargetIcon)
                         .font(.system(size: 14, weight: .medium))
                         .frame(width: 40, height: 32)
                         .contentShape(Rectangle())
@@ -127,6 +143,7 @@ struct MenuView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .help("Switch to \(switchTargetLabel)")
             }
             .padding(.bottom, 20)
 
@@ -154,19 +171,7 @@ struct MenuView: View {
             }
             .foregroundColor(.secondary)
             .padding(.top, 10)
-            .padding(.bottom, 4)
-
-            // Quit
-            Button(action: { NSApplication.shared.terminate(nil) }) {
-                Text("Quit")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, 8)
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, 12)
+            .padding(.bottom, 14)
         }
         .frame(width: 200)
         .onAppear {
@@ -263,6 +268,24 @@ struct MenuView: View {
         case .sitting: return "Sitting"
         case .standing: return "Standing"
         case .paused: return "Paused"
+        }
+    }
+
+    // Show the icon of the mode you're switching *to* — so the button
+    // communicates destination, not action.
+    private var switchTargetIcon: String {
+        switch engine.activeMode {
+        case .sitting: return "figure.stand"
+        case .standing: return "figure.seated.side"
+        case .paused: return "figure.stand"
+        }
+    }
+
+    private var switchTargetLabel: String {
+        switch engine.activeMode {
+        case .sitting: return "standing"
+        case .standing: return "sitting"
+        case .paused: return "standing"
         }
     }
 
