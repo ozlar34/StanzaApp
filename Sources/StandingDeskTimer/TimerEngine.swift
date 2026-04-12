@@ -77,6 +77,14 @@ class TimerEngine: ObservableObject {
         }
     }
 
+    /// Nudges the current cycle's remaining time. Positive delta adds time, negative subtracts.
+    /// Clamps at 1 second on the low end (never 0 or negative). No upper clamp.
+    /// Does NOT change `state`, `previousState`, `isRunning`, or the running Timer — safe to call while running OR paused.
+    /// `@Published` on `currentSeconds` propagates the update to the UI automatically.
+    func adjustCurrentCycle(bySeconds delta: Int) {
+        currentSeconds = max(1, currentSeconds + delta)
+    }
+
     // MARK: - Internal
 
     private func startTimer() {
