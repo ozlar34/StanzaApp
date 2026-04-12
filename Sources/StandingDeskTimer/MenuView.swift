@@ -205,13 +205,45 @@ struct MenuView: View {
 
     private func commitEdit() {
         defer { cancelEdit() }
-        let parts = editBuffer.split(separator: ":")
-        guard parts.count == 2,
-              let mm = Int(parts[0]), let ss = Int(parts[1]),
-              mm >= 0, mm <= 99, ss >= 0, ss <= 59 else { return }
-        let total = mm * 60 + ss
-        guard total >= 1 else { return }
+        guard let total = parseTimeInput(editBuffer), total >= 1 else { return }
         engine.setCurrentCycleSeconds(total)
+    }
+
+    // Accepts: "4" → 4:00, "15" → 15:00, "430" → 4:30, "1230" → 12:30, "4:30" → 4:30.
+    // Also tolerates "4.30" and stray whitespace.
+    private func parseTimeInput(_ raw: String) -> Int? {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return nil }
+
+        let mm: Int
+        let ss: Int
+        if let sep = trimmed.firstIndex(where: { $0 == ":" || $0 == "." }) {
+            let lhs = trimmed[..<sep]
+            let rhs = trimmed[trimmed.index(after: sep)...]
+            guard let m = Int(lhs), let s = Int(rhs) else { return nil }
+            mm = m; ss = s
+        } else {
+            guard trimmed.allSatisfy(\.isNumber) else { return nil }
+            switch trimmed.count {
+            case 1, 2:
+                // "4" → 4 min; "15" → 15 min
+                guard let m = Int(trimmed) else { return nil }
+                mm = m; ss = 0
+            case 3:
+                // "430" → 4:30
+                mm = Int(trimmed.prefix(1)) ?? -1
+                ss = Int(trimmed.suffix(2)) ?? -1
+            case 4:
+                // "1230" → 12:30
+                mm = Int(trimmed.prefix(2)) ?? -1
+                ss = Int(trimmed.suffix(2)) ?? -1
+            default:
+                return nil
+            }
+        }
+
+        guard mm >= 0, mm <= 99, ss >= 0, ss <= 59 else { return nil }
+        return mm * 60 + ss
     }
 
     private func formatMinutes(_ seconds: Int) -> String {
