@@ -12,6 +12,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var persistTimer: Timer?
     private var hotKeyRef: EventHotKeyRef?
 
+    /// Caches the last active (non-paused) mode so the menu bar can render
+    /// "paused in sitting" vs "paused in standing" glanceably. TimerEngine's
+    /// own `previousState` is private, so we track it here instead.
+    private var previousActiveMode: TimerState = .sitting
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hide from Dock
         NSApp.setActivationPolicy(.accessory)
@@ -113,7 +118,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem?.button {
-            button.title = "00:00"
+            button.imagePosition = .imageLeft
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -132,11 +137,86 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     private func updateStatusBarTitle() {
         guard let button = statusItem?.button else { return }
+
+        // Track last active (non-paused) mode locally, since engine.previousState is private.
+        if engine.state != .paused {
+            previousActiveMode = engine.state
+        }
+        let activeMode: TimerState = (engine.state == .paused) ? previousActiveMode : engine.state
+
+        // 1. Pick SF Symbol for the active mode, with a fallback for older macOS.
+        let symbolName: String
+        switch activeMode {
+        case .sitting:
+            if NSImage(systemSymbolName: "figure.seated.side", accessibilityDescription: "Sitting") != nil {
+                symbolName = "figure.seated.side"
+            } else {
+                symbolName = "chair.fill"
+            }
+        case .standing:
+            symbolName = "figure.stand"
+        case .paused:
+            symbolName = "figure.seated.side"  // unreachable: activeMode is derived from previousActiveMode when paused
+        }
+
+        Self.logSymbolChoiceOnce(symbolName)
+
+        // 2. Build the image — paused renders a pause.fill + dimmed mode symbol composite.
+        let image: NSImage?
+        if engine.state == .paused {
+            image = Self.pausedComposite(modeSymbol: symbolName)
+        } else {
+            image = NSImage(
+                systemSymbolName: symbolName,
+                accessibilityDescription: activeMode == .sitting ? "Sitting" : "Standing"
+            )
+            image?.isTemplate = true
+        }
+        button.image = image
+
+        // 3. Countdown title (unchanged styling).
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .regular),
             .baselineOffset: -0.5
         ]
         button.attributedTitle = NSAttributedString(string: engine.formattedTime, attributes: attributes)
+    }
+
+    // MARK: - Menu bar symbol helpers
+
+    private static var didLogSymbol = false
+    private static func logSymbolChoiceOnce(_ name: String) {
+        guard !didLogSymbol else { return }
+        didLogSymbol = true
+        print("[AppDelegate] Menu bar mode symbol loaded: \(name)")
+    }
+
+    /// Builds the paused composite image: `pause.fill` on the left at full alpha,
+    /// then the active-mode symbol at ~40% alpha on the right. Rendered as a
+    /// template NSImage so it inherits the menu bar tint in light and dark mode.
+    private static func pausedComposite(modeSymbol: String) -> NSImage? {
+        guard let mode = NSImage(systemSymbolName: modeSymbol, accessibilityDescription: "Paused"),
+              let pause = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: "Paused") else {
+            return nil
+        }
+
+        let h: CGFloat = max(mode.size.height, pause.size.height)
+        let gap: CGFloat = 2
+        let w: CGFloat = pause.size.width + gap + mode.size.width
+
+        let composite = NSImage(size: NSSize(width: w, height: h), flipped: false) { _ in
+            pause.draw(
+                in: NSRect(x: 0, y: (h - pause.size.height) / 2, width: pause.size.width, height: pause.size.height),
+                from: .zero, operation: .sourceOver, fraction: 1.0
+            )
+            mode.draw(
+                in: NSRect(x: pause.size.width + gap, y: (h - mode.size.height) / 2, width: mode.size.width, height: mode.size.height),
+                from: .zero, operation: .sourceOver, fraction: 0.4
+            )
+            return true
+        }
+        composite.isTemplate = true
+        return composite
     }
 
     @objc private func togglePopover(_ sender: Any?) {
