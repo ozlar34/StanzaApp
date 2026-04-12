@@ -192,6 +192,12 @@ class TimerEngine: ObservableObject {
         persistTodayTotals()
     }
 
+    func resetTodayTotals() {
+        todaySittingSeconds = 0
+        todayStandingSeconds = 0
+        persistTodayTotals()
+    }
+
     private func persistTodayTotals() {
         let d = UserDefaults.standard
         d.set(todayKey, forKey: Keys.todayKey)

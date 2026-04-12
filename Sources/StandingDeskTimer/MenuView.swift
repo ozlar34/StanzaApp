@@ -168,6 +168,17 @@ struct MenuView: View {
                 Text(formatMinutes(engine.todaySittingSeconds))
                     .font(.system(size: 10, weight: .regular))
                     .monospacedDigit()
+
+                Button(action: { engine.resetTodayTotals() }) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Reset today's totals")
+                .padding(.leading, 4)
             }
             .foregroundColor(.secondary)
             .padding(.top, 10)
