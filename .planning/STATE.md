@@ -1,0 +1,58 @@
+---
+project: Standing Desk Timer
+milestone: v1.1
+phase: 1
+phase_name: Glanceable Mode + Cycle Time Control
+status: not_started
+updated: 2026-04-12
+---
+
+# STATE — Standing Desk Timer
+
+## Project Reference
+
+**Core Value:** Glanceable sit/stand state from the menu bar with zero-friction manual control — if the user can't tell at a glance which mode they're in, the app has failed its primary job.
+
+**Current Focus:** v1.1 — make the current mode visible at a glance from the menu bar, and let the user adjust the remaining time on the current cycle without switching phases.
+
+## Current Position
+
+- **Milestone:** v1.1 — Glanceability + Control
+- **Phase:** 1 — Glanceable Mode + Cycle Time Control
+- **Plan:** none yet
+- **Status:** Not started
+- **Progress:** [░░░░░░░░░░] 0% (0/1 phases complete)
+
+## Performance Metrics
+
+- Phases complete: 0/1
+- Requirements mapped: 5/5 (100%)
+- Plans executed: 0
+
+## Accumulated Context
+
+### Decisions
+- SF Symbols chosen for menu bar mode icon (likely `figure.seated.side` / `figure.stand`) — native, no asset work, scales, accessible.
+- Per-cycle time adjust only; base durations (30/15) remain hardcoded constants.
+- GSD research/plan-check/verifier disabled — small personal project.
+
+### Todos
+- None yet (populated when Phase 1 plan is written).
+
+### Blockers
+- None.
+
+## Session Continuity
+
+**Next action:** `/gsd-plan-phase 1` to write the Phase 1 plan.
+
+**Key files to know:**
+- `Sources/StandingDeskTimer/AppDelegate.swift` — status item / menu bar button (icon + title)
+- `Sources/StandingDeskTimer/MenuView.swift` — popover UI (add +/- time buttons here)
+- `Sources/StandingDeskTimer/TimerEngine.swift` — needs a method to add/subtract seconds from current cycle without phase advance
+- `~/Library/Application Support/StandingDeskTimer/state.json` — persistence target; must keep compatible
+
+**Build command:** `./build-and-run.sh`
+
+---
+*Last updated: 2026-04-12 on roadmap creation*

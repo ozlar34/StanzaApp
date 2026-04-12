@@ -29,12 +29,10 @@ Milestone goal: make the current mode visible at a glance from the menu bar, and
 
 ## Traceability
 
-<!-- Filled in by roadmap. REQ-ID → Phase mapping. -->
-
-| REQ-ID | Phase |
-|--------|-------|
-| MENU-01 | — |
-| MENU-02 | — |
-| CTRL-01 | — |
-| CTRL-02 | — |
-| CTRL-03 | — |
+| REQ-ID  | Phase   |
+|---------|---------|
+| MENU-01 | Phase 1 |
+| MENU-02 | Phase 1 |
+| CTRL-01 | Phase 1 |
+| CTRL-02 | Phase 1 |
+| CTRL-03 | Phase 1 |
