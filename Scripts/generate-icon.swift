@@ -68,6 +68,30 @@ ctx.setStrokeColor(sittingColor.cgColor)
 ctx.addArc(center: center, radius: radius, startAngle: .pi, endAngle: 0, clockwise: false)
 ctx.strokePath()
 
+// Timer hand — thin amber line from center pointing up-right (~1 o'clock),
+// echoing a stopwatch in motion. Kept short so the ring stays dominant.
+let handAngle: CGFloat = .pi / 2 - .pi / 6  // 60° from +x axis, i.e. "1 o'clock"
+let handLength: CGFloat = radius - stroke * 1.6
+let handEnd = CGPoint(
+    x: center.x + cos(handAngle) * handLength,
+    y: center.y + sin(handAngle) * handLength
+)
+ctx.setLineCap(.round)
+ctx.setLineWidth(stroke * 0.55)
+ctx.setStrokeColor(NSColor(calibratedWhite: 0.92, alpha: 0.95).cgColor)
+ctx.move(to: center)
+ctx.addLine(to: handEnd)
+ctx.strokePath()
+
+// Center pivot dot
+ctx.setFillColor(NSColor(calibratedWhite: 0.92, alpha: 1.0).cgColor)
+ctx.fillEllipse(in: CGRect(
+    x: center.x - stroke * 0.35,
+    y: center.y - stroke * 0.35,
+    width: stroke * 0.7,
+    height: stroke * 0.7
+))
+
 NSGraphicsContext.restoreGraphicsState()
 
 guard let png = rep.representation(using: .png, properties: [:]) else {
