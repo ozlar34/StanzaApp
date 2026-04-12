@@ -45,6 +45,15 @@ struct MenuView: View {
             }
             .padding(.vertical, 16)
 
+            // Time adjust (±1 / ±5 minutes on the current cycle)
+            HStack(spacing: 8) {
+                adjustButton(label: "−5", seconds: -300, disabled: engine.currentSeconds <= 1)
+                adjustButton(label: "−1", seconds: -60,  disabled: engine.currentSeconds <= 1)
+                adjustButton(label: "+1", seconds: 60,   disabled: false)
+                adjustButton(label: "+5", seconds: 300,  disabled: false)
+            }
+            .padding(.bottom, 12)
+
             // Controls
             HStack(spacing: 12) {
                 Button(action: { engine.resetCurrent() }) {
@@ -104,6 +113,24 @@ struct MenuView: View {
             .padding(.bottom, 12)
         }
         .frame(width: 200)
+    }
+
+    @ViewBuilder
+    private func adjustButton(label: String, seconds: Int, disabled: Bool) -> some View {
+        Button(action: { engine.adjustCurrentCycle(bySeconds: seconds) }) {
+            Text(label)
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .frame(width: 36, height: 28)
+                .contentShape(Rectangle())
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.primary.opacity(disabled ? 0.03 : 0.06))
+                )
+                .foregroundColor(disabled ? .secondary : .primary)
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
     }
 
     // MARK: - Helpers
