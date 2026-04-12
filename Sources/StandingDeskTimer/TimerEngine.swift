@@ -15,10 +15,34 @@ class TimerEngine: ObservableObject {
     @Published var currentSeconds: Int = sittingDuration
     @Published var isRunning: Bool = false
 
+    /// Total seconds spent in each mode today. Keyed by local calendar day —
+    /// rolls over automatically when the date changes.
+    @Published private(set) var todaySittingSeconds: Int = 0
+    @Published private(set) var todayStandingSeconds: Int = 0
+
     var onCycleComplete: (() -> Void)?
 
     private var timer: Timer?
     private var previousState: TimerState = .sitting
+    private var todayKey: String = TimerEngine.currentDayKey()
+
+    private enum Keys {
+        static let todayKey = "todayKey"
+        static let todaySittingSeconds = "todaySittingSeconds"
+        static let todayStandingSeconds = "todayStandingSeconds"
+    }
+
+    init() {
+        // Restore today's totals if they belong to today; otherwise start fresh.
+        let defaults = UserDefaults.standard
+        let savedDay = defaults.string(forKey: Keys.todayKey)
+        if savedDay == todayKey {
+            self.todaySittingSeconds = defaults.integer(forKey: Keys.todaySittingSeconds)
+            self.todayStandingSeconds = defaults.integer(forKey: Keys.todayStandingSeconds)
+        } else {
+            persistTodayTotals()
+        }
+    }
 
     var formattedTime: String {
         let minutes = currentSeconds / 60
@@ -32,6 +56,14 @@ class TimerEngine: ObservableObject {
         case .standing: return "Stand"
         case .paused: return "Paused"
         }
+    }
+
+    /// The mode whose cycle is currently on the clock. When running, this is
+    /// `state`; when paused, it's the mode the user paused from — so UI that
+    /// needs the current cycle's duration (e.g. the progress ring) stays
+    /// correct while paused instead of reverting to sitting.
+    var activeMode: TimerState {
+        state == .paused ? previousState : state
     }
 
     // MARK: - Controls
@@ -73,7 +105,8 @@ class TimerEngine: ObservableObject {
         switch state {
         case .sitting: currentSeconds = TimerEngine.sittingDuration
         case .standing: currentSeconds = TimerEngine.standingDuration
-        case .paused: currentSeconds = TimerEngine.sittingDuration
+        case .paused:
+            currentSeconds = (previousState == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
         }
     }
 
@@ -100,6 +133,15 @@ class TimerEngine: ObservableObject {
     }
 
     private func tick() {
+        rolloverTodayIfNeeded()
+        // Credit the active mode for this second *before* advancing, so the
+        // final tick of a cycle counts toward the mode that just finished.
+        switch state {
+        case .sitting: todaySittingSeconds += 1
+        case .standing: todayStandingSeconds += 1
+        case .paused: break
+        }
+
         if currentSeconds > 0 {
             currentSeconds -= 1
         } else {
@@ -118,6 +160,33 @@ class TimerEngine: ObservableObject {
             currentSeconds = TimerEngine.sittingDuration
         }
         previousState = state
+    }
+
+    // MARK: - Daily totals
+
+    private static func currentDayKey() -> String {
+        let f = DateFormatter()
+        f.calendar = .current
+        f.locale = .current
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    private func rolloverTodayIfNeeded() {
+        let now = TimerEngine.currentDayKey()
+        guard now != todayKey else { return }
+        todayKey = now
+        todaySittingSeconds = 0
+        todayStandingSeconds = 0
+        persistTodayTotals()
+    }
+
+    private func persistTodayTotals() {
+        let d = UserDefaults.standard
+        d.set(todayKey, forKey: Keys.todayKey)
+        d.set(todaySittingSeconds, forKey: Keys.todaySittingSeconds)
+        d.set(todayStandingSeconds, forKey: Keys.todayStandingSeconds)
     }
 
     // MARK: - Persistence
@@ -146,6 +215,7 @@ class TimerEngine: ObservableObject {
         if let data = try? JSONEncoder().encode(ps) {
             try? data.write(to: stateFileURL)
         }
+        persistTodayTotals()
     }
 
     func restoreState() {

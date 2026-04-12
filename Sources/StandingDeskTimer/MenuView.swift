@@ -100,6 +100,13 @@ struct MenuView: View {
                 .frame(height: 1)
                 .padding(.horizontal, 20)
 
+            // Today's totals
+            Text("Today  Stood \(formatMinutes(engine.todayStandingSeconds))  ·  Sat \(formatMinutes(engine.todaySittingSeconds))")
+                .font(.system(size: 10, weight: .regular))
+                .foregroundColor(.secondary)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+
             // Quit
             Button(action: { NSApplication.shared.terminate(nil) }) {
                 Text("Quit")
@@ -113,6 +120,16 @@ struct MenuView: View {
             .padding(.bottom, 12)
         }
         .frame(width: 200)
+    }
+
+    private func formatMinutes(_ seconds: Int) -> String {
+        let minutes = seconds / 60
+        if minutes < 60 {
+            return "\(minutes)m"
+        }
+        let h = minutes / 60
+        let m = minutes % 60
+        return m == 0 ? "\(h)h" : "\(h)h\(m)m"
     }
 
     @ViewBuilder
@@ -152,9 +169,13 @@ struct MenuView: View {
     }
 
     private var totalDuration: Double {
-        switch engine.state {
-        case .sitting, .paused: return Double(TimerEngine.sittingDuration)
+        // Use activeMode so the ring keeps the correct denominator while
+        // paused — otherwise paused-in-standing would use sitting's duration
+        // and the ring would under-report progress.
+        switch engine.activeMode {
+        case .sitting: return Double(TimerEngine.sittingDuration)
         case .standing: return Double(TimerEngine.standingDuration)
+        case .paused: return Double(TimerEngine.sittingDuration)  // unreachable
         }
     }
 

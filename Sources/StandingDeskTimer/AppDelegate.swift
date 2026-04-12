@@ -6,7 +6,10 @@ import UserNotifications
 
 class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+    private var menuPanel: NSPanel?
+    private var menuPanelCloseMonitor: Any?
+    private var menuPanelKeyMonitor: Any?
+    private var menuPanelCursorMonitor: Any?
     private let engine = TimerEngine()
     private var tickTimer: Timer?
     private var persistTimer: Timer?
@@ -65,6 +68,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // Register global hotkey: Ctrl+Shift+Cmd+S
         registerGlobalHotKey()
+
+        // Auto-pause when the Mac goes to sleep or the screen locks so we
+        // don't fire "time to stand" notifications while the user is away.
+        registerSleepObservers()
+    }
+
+    private func registerSleepObservers() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        wsCenter.addObserver(
+            self,
+            selector: #selector(systemDidSleep(_:)),
+            name: NSWorkspace.willSleepNotification,
+            object: nil
+        )
+        wsCenter.addObserver(
+            self,
+            selector: #selector(systemDidSleep(_:)),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+    }
+
+    @objc private func systemDidSleep(_ notification: Notification) {
+        // Only pause if currently running — no-op if already paused.
+        // We intentionally do NOT auto-resume on wake; the user must re-engage.
+        if engine.isRunning {
+            engine.pause()
+            engine.saveState()
+        }
     }
 
     private func registerLoginItem() {
@@ -122,17 +154,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
-
-        // Set up popover
-        let popover = NSPopover()
-        popover.contentSize = NSSize(width: 200, height: 300)
-        popover.behavior = .transient
-        popover.animates = false
-
-        let menuView = MenuView(engine: engine)
-        popover.contentViewController = NSHostingController(rootView: menuView)
-
-        self.popover = popover
     }
 
     private func updateStatusBarTitle() {
@@ -253,13 +274,136 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     @objc private func togglePopover(_ sender: Any?) {
-        guard let button = statusItem?.button, let popover else { return }
-
-        if popover.isShown {
-            popover.performClose(sender)
+        if menuPanel?.isVisible == true {
+            closeMenuPanel()
         } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+            openMenuPanel()
+        }
+    }
+
+    // MARK: - Menu Panel
+    //
+    // We use a borderless NSPanel (not NSPopover) because NSPopover attached to
+    // a status item clamps its anchor to the button — there is no supported way
+    // to add a gap between the menu bar and the popover, or to horizontally
+    // offset it. A panel gives us full control over positioning.
+
+    private static let menuContentSize = NSSize(width: 200, height: 300)
+    /// Horizontal offset applied AFTER centering the panel under the status
+    /// item button. Positive = right, negative = left.
+    private static let menuOffsetX: CGFloat = 6
+    /// Vertical gap between the menu bar and the panel's top edge.
+    private static let menuGapBelowMenuBar: CGFloat = 6
+
+    private func openMenuPanel() {
+        guard let button = statusItem?.button,
+              let buttonWindow = button.window else { return }
+
+        let panel: NSPanel
+        if let existing = menuPanel {
+            panel = existing
+        } else {
+            panel = MenuPanel(
+                contentRect: NSRect(origin: .zero, size: Self.menuContentSize),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isFloatingPanel = true
+            panel.level = .statusBar
+            panel.hidesOnDeactivate = false
+            panel.isMovable = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel.acceptsMouseMovedEvents = true
+
+            // Use a subclassed hosting view that forces the arrow cursor.
+            // Default NSHostingView sets I-beam cursor rects around SwiftUI
+            // Text views — misleading here since no text is selectable.
+            let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine))
+            hostingView.frame = NSRect(origin: .zero, size: Self.menuContentSize)
+            hostingView.wantsLayer = true
+            hostingView.layer?.cornerRadius = 10
+            hostingView.layer?.masksToBounds = true
+            hostingView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            panel.contentView = hostingView
+
+            menuPanel = panel
+        }
+
+        // Convert the status item button's frame to screen coordinates so we
+        // can position the panel below it with our own offset + gap.
+        let buttonFrameInWindow = button.convert(button.bounds, to: nil)
+        let buttonFrameOnScreen = buttonWindow.convertToScreen(buttonFrameInWindow)
+
+        let panelSize = Self.menuContentSize
+        let buttonCenterX = buttonFrameOnScreen.midX
+        let originX = buttonCenterX - panelSize.width / 2 + Self.menuOffsetX
+        let originY = buttonFrameOnScreen.minY - Self.menuGapBelowMenuBar - panelSize.height
+
+        panel.setFrame(
+            NSRect(origin: NSPoint(x: originX, y: originY), size: panelSize),
+            display: true
+        )
+
+        panel.orderFrontRegardless()
+        // Make key without activating the app so our tracking areas own
+        // cursor updates over other apps' windows.
+        panel.makeKey()
+
+        // Dismiss when the user clicks outside the panel (transient behavior).
+        if menuPanelCloseMonitor == nil {
+            menuPanelCloseMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown]
+            ) { [weak self] _ in
+                self?.closeMenuPanel()
+            }
+        }
+
+        // Dismiss on Esc. Local monitor (inside the panel) — returning nil
+        // swallows the keystroke so Esc doesn't leak to other responders.
+        if menuPanelKeyMonitor == nil {
+            menuPanelKeyMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.keyDown]
+            ) { [weak self] event in
+                if event.keyCode == 53 {  // Esc
+                    self?.closeMenuPanel()
+                    return nil
+                }
+                return event
+            }
+        }
+
+        // Force the arrow cursor over the entire panel. NSHostingView adds
+        // I-beam cursor rects around SwiftUI Text views that we can't easily
+        // override from the SwiftUI side, so we intercept mouseMoved events
+        // and set the arrow cursor ourselves while the panel is open.
+        if menuPanelCursorMonitor == nil {
+            menuPanelCursorMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.mouseMoved, .mouseEntered]
+            ) { [weak self] event in
+                if event.window === self?.menuPanel {
+                    NSCursor.arrow.set()
+                }
+                return event
+            }
+        }
+    }
+
+    private func closeMenuPanel() {
+        menuPanel?.orderOut(nil)
+        if let monitor = menuPanelCloseMonitor {
+            NSEvent.removeMonitor(monitor)
+            menuPanelCloseMonitor = nil
+        }
+        if let monitor = menuPanelKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            menuPanelKeyMonitor = nil
+        }
+        if let monitor = menuPanelCursorMonitor {
+            NSEvent.removeMonitor(monitor)
+            menuPanelCursorMonitor = nil
         }
     }
 
@@ -272,5 +416,57 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     ) {
         // Show notifications even when app is in foreground
         completionHandler([.banner, .sound])
+    }
+}
+
+/// NSPanel subclass that can become key while still not activating its app.
+/// Needed so our panel's tracking areas win cursor updates over other apps'
+/// windows (a non-key window loses cursor resolution even with `.activeAlways`).
+final class MenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// NSHostingView subclass that forces the arrow cursor over its entire bounds.
+///
+/// Two problems it solves, both caused by our panel being a `.nonactivatingPanel`:
+///   1. AppKit installs I-beam cursor rects around SwiftUI Text views.
+///   2. When the panel is not key (always, for a non-activating panel), cursor
+///      rect resolution falls through to the window underneath — so hovering
+///      over e.g. a Safari text field through our panel shows an I-beam.
+///
+/// `.activeAlways` tracking areas claim cursor updates regardless of key state,
+/// and `cursorUpdate(with:)` is our chance to force `.arrow` for every pixel
+/// of the panel.
+final class ArrowCursorHostingView<Content: View>: NSHostingView<Content> {
+    private var arrowTracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = arrowTracking {
+            removeTrackingArea(existing)
+            arrowTracking = nil
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.activeAlways, .cursorUpdate, .mouseEnteredAndExited, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        arrowTracking = area
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.arrow.set()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        NSCursor.arrow.set()
+    }
+
+    override func resetCursorRects() {
+        discardCursorRects()
+        addCursorRect(bounds, cursor: .arrow)
     }
 }

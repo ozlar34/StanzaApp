@@ -90,5 +90,13 @@ PLIST
 # Ad-hoc code sign
 codesign --deep --force --sign - "$APP_DIR" 2>/dev/null && echo "Code signed (ad-hoc)." || echo "Code signing skipped."
 
+# Kill any running instance so `open` actually launches the freshly built
+# binary — `open` on its own just foregrounds an existing process, which
+# silently masks code changes when the old instance is still running
+# (e.g. auto-launched at login via SMAppService).
+pkill -x StandingDeskTimer 2>/dev/null && echo "Killed running instance." || true
+# Give launchd a moment to notice the process exited before we relaunch.
+sleep 1
+
 echo "Launching $APP_DIR..."
 open "$APP_DIR"
