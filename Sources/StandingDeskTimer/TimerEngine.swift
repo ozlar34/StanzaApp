@@ -118,6 +118,16 @@ class TimerEngine: ObservableObject {
         currentSeconds = max(1, currentSeconds + delta)
     }
 
+    /// Sets the current cycle's remaining time to an absolute value in seconds.
+    /// Clamps at 1 second on the low end (never 0 or negative). No upper clamp —
+    /// caller is expected to have validated MM:SS input.
+    /// Does NOT change `state`, `previousState`, `isRunning`, or the running Timer —
+    /// safe to call while running OR paused. `@Published` on `currentSeconds`
+    /// propagates the update to the UI automatically.
+    func setCurrentCycleSeconds(_ seconds: Int) {
+        currentSeconds = max(1, seconds)
+    }
+
     // MARK: - Internal
 
     private func startTimer() {
