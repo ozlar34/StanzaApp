@@ -28,11 +28,12 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 
 ## Usage
 
-- **Menu bar icon:** Shows current state (`S` = Sitting, `UP` = Standing, `||` = Paused) and countdown (`MM:SS`)
+- **Menu bar icon:** An SF Symbol indicating the active mode (sitting figure / standing figure) followed by the countdown (`MM:SS`). When paused, the mode icon dims and a pause glyph appears next to it, so you can still tell which mode you were in.
 - **Click icon:** Opens popover with controls
 - **Start:** Begin the 30-minute sitting cycle
 - **Pause:** Freeze the current countdown
 - **Switch Now:** Manually advance to the next cycle
+- **Adjust time:** Four buttons (−5, −1, +1, +5 minutes) nudge the current cycle's remaining time without advancing phases. Subtract is clamped at 1 second; add has no upper limit. Adjustments persist across app restart.
 - **Quit:** Close the app (state is saved)
 
 ## Timer Cycles
@@ -60,7 +61,7 @@ When you reopen the app, it resumes from the saved state (adjusting for time ela
 
 - Requires macOS 13+
 - No auto-launch on login yet (launch manually or add to Login Items in System Settings)
-- No duration customization UI yet (edit `TimerEngine.swift` constants to change durations)
+- No duration customization UI yet (edit `TimerEngine.swift` constants to change durations — per-cycle adjust is available via the popover ±1/±5 buttons, but the base 30/15 defaults remain in code)
 - App lives at `/tmp/StandingDeskTimer.app` — re-run `build-and-run.sh` after a system restart
 
 ## Future Ideas
