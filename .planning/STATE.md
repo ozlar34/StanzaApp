@@ -4,7 +4,7 @@ milestone: v1.1
 phase: 1
 phase_name: Glanceable Mode + Cycle Time Control
 status: not_started
-updated: 2026-04-12
+updated: 2026-04-13
 ---
 
 # STATE — Standing Desk Timer
@@ -42,6 +42,12 @@ updated: 2026-04-12
 ### Blockers
 - None.
 
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260413-1ms | UI refresh pass for MenuView: stronger timer hierarchy, minimal icon footer, remove adjust buttons with tap-to-edit time, paused state visual, softer mode palette, cross-fade transitions | 2026-04-13 | a522119 | [260413-1ms-ui-refresh-pass-for-menuview-stronger-ti](./quick/260413-1ms-ui-refresh-pass-for-menuview-stronger-ti/) |
+
 ## Session Continuity
 
 **Next action:** `/gsd-plan-phase 1` to write the Phase 1 plan.
@@ -55,4 +61,4 @@ updated: 2026-04-12
 **Build command:** `./build-and-run.sh`
 
 ---
-*Last updated: 2026-04-12 on roadmap creation*
+*Last updated: 2026-04-13 - Completed quick task 260413-1ms: UI refresh pass for MenuView*
