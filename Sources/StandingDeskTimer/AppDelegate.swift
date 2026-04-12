@@ -162,15 +162,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Self.logSymbolChoiceOnce(symbolName)
 
         // 2. Build the image — paused renders a pause.fill + dimmed mode symbol composite.
+        // Wrap each symbol in a fixed-size drawn canvas so the menu bar reserves the same
+        // footprint regardless of which symbol is active (figure.stand is slightly wider
+        // than figure.seated.side and would otherwise nudge everything to its left).
         let image: NSImage?
         if engine.state == .paused {
             image = Self.pausedComposite(modeSymbol: symbolName)
         } else {
-            image = NSImage(
-                systemSymbolName: symbolName,
-                accessibilityDescription: activeMode == .sitting ? "Sitting" : "Standing"
+            let pointSize: CGFloat = (activeMode == .standing) ? 17 : 15
+            image = Self.fixedCanvasSymbol(
+                name: symbolName,
+                pointSize: pointSize,
+                accessibility: activeMode == .sitting ? "Sitting" : "Standing"
             )
-            image?.isTemplate = true
         }
         button.image = image
 
@@ -189,6 +193,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         guard !didLogSymbol else { return }
         didLogSymbol = true
         print("[AppDelegate] Menu bar mode symbol loaded: \(name)")
+    }
+
+    /// Canvas reserved for the active-mode icon. Both sitting and standing symbols
+    /// are drawn centered into this fixed box so the NSStatusItem width does not
+    /// shift when the mode changes.
+    private static let modeIconCanvas = NSSize(width: 22, height: 18)
+
+    /// Draws an SF Symbol centered into `modeIconCanvas`, so every mode renders
+    /// at the same layout width regardless of the symbol's intrinsic aspect.
+    private static func fixedCanvasSymbol(name: String, pointSize: CGFloat, accessibility: String) -> NSImage? {
+        guard let raw = NSImage(systemSymbolName: name, accessibilityDescription: accessibility)?
+                .withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular)) else {
+            return nil
+        }
+        let canvas = modeIconCanvas
+        let image = NSImage(size: canvas, flipped: false) { _ in
+            let drawSize = raw.size
+            let origin = NSPoint(
+                x: (canvas.width - drawSize.width) / 2,
+                y: (canvas.height - drawSize.height) / 2
+            )
+            raw.draw(
+                in: NSRect(origin: origin, size: drawSize),
+                from: .zero, operation: .sourceOver, fraction: 1.0
+            )
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     /// Builds the paused composite image: `pause.fill` on the left at full alpha,
