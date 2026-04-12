@@ -20,14 +20,17 @@
   3. User can add time (e.g., +1 / +5 min) to the current cycle from the popover, and the countdown increases immediately without advancing to the next phase.
   4. User can subtract time (e.g., −1 / −5 min) from the current cycle without the cycle ending early or going negative.
   5. After quitting and relaunching the app, a manually adjusted remaining time resumes correctly from `state.json` (no regression to existing resume-from-state behavior).
-**Plans**: TBD
+**Plans**: 2 plans
+  - [ ] 01-01-PLAN.md — Menu bar mode indicator + paused treatment (MENU-01, MENU-02)
+  - [ ] 01-02-PLAN.md — TimerEngine adjust method + popover buttons + README update (CTRL-01, CTRL-02, CTRL-03)
 **UI hint**: yes
 
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Glanceable Mode + Cycle Time Control | 0/0 | Not started | - |
+| 1. Glanceable Mode + Cycle Time Control | 0/2 | Not started | - |
 
 ---
 *Created: 2026-04-12*
+*Plans written: 2026-04-12*
