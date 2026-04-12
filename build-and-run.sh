@@ -20,10 +20,12 @@ fi
 echo "Build complete."
 
 # Create minimal .app bundle so macOS treats it as an app
-APP_DIR="/Applications/StandingDeskTimer.app"
+APP_DIR="/Applications/Stanza.app"
 MACOS_DIR="$APP_DIR/Contents/MacOS"
 RESOURCES_DIR="$APP_DIR/Contents/Resources"
 
+# Remove the old-named bundle if this is a first-run post-rename
+rm -rf "/Applications/StandingDeskTimer.app"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR"
 mkdir -p "$RESOURCES_DIR"
@@ -64,7 +66,9 @@ cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.oguzooral.StandingDeskTimer</string>
     <key>CFBundleName</key>
-    <string>StandingDeskTimer</string>
+    <string>Stanza</string>
+    <key>CFBundleDisplayName</key>
+    <string>Stanza</string>
     <key>CFBundleExecutable</key>
     <string>StandingDeskTimer</string>
     <key>CFBundleVersion</key>
