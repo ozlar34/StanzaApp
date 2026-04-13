@@ -60,8 +60,18 @@ class NotificationManager {
     // MARK: - Sound
 
     private func playAlarmSound() {
-        if let url = Bundle.module.url(forResource: "alarm", withExtension: "wav") {
-            NSSound(contentsOf: url, byReference: false)?.play()
+        let appBundleURL = Bundle.main.bundleURL
+        let resourceBundleURL = appBundleURL.appendingPathComponent("Contents/StandingDeskTimer_StandingDeskTimer.bundle")
+        guard let resourceBundle = Bundle(url: resourceBundleURL) else {
+            NSSound.beep()
+            return
+        }
+        guard let url = resourceBundle.url(forResource: "alarm", withExtension: "wav") else {
+            NSSound.beep()
+            return
+        }
+        if let sound = NSSound(contentsOf: url, byReference: false) {
+            sound.play()
         } else {
             NSSound.beep()
         }
