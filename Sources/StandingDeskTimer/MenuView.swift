@@ -13,6 +13,12 @@ struct MenuView: View {
     private static let standingColor = Color(red: 1.0, green: 0.60, blue: 0.20)
 
     var body: some View {
+        ZStack {
+            if isEditingTime {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { cancelEdit() }
+            }
         VStack(spacing: 0) {
             // Top row: state indicator (centered) + quit button (top-right)
             ZStack {
@@ -203,6 +209,10 @@ struct MenuView: View {
                 }
             }
         })
+        .onChange(of: engine.isEditingCustomTime, perform: { newValue in
+            if newValue == false && isEditingTime { cancelEdit() }
+        })
+        } // end ZStack
     }
 
     // MARK: - Inline edit helpers
@@ -210,6 +220,7 @@ struct MenuView: View {
     private func beginEdit() {
         editBuffer = engine.formattedTime
         isEditingTime = true
+        engine.isEditingCustomTime = true
         // Defer focus to next runloop tick so the TextField exists.
         DispatchQueue.main.async { timeFieldFocused = true }
     }
@@ -217,6 +228,7 @@ struct MenuView: View {
     private func cancelEdit() {
         isEditingTime = false
         timeFieldFocused = false
+        engine.isEditingCustomTime = false
     }
 
     private func commitEdit() {

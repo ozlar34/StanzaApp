@@ -15,6 +15,11 @@ class TimerEngine: ObservableObject {
     @Published var currentSeconds: Int = sittingDuration
     @Published var isRunning: Bool = false
 
+    /// Transient UI flag — true while MenuView's custom-time TextField is active.
+    /// Exposed so AppDelegate's panel key monitor can route Esc to cancel-edit
+    /// instead of close-panel. NOT persisted.
+    @Published var isEditingCustomTime: Bool = false
+
     /// Total seconds spent in each mode today. Keyed by local calendar day —
     /// rolls over automatically when the date changes.
     @Published private(set) var todaySittingSeconds: Int = 0
