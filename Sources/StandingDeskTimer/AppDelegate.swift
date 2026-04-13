@@ -86,11 +86,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     @objc private func systemDidSleep(_ notification: Notification) {
-        // Only pause if currently running — no-op if already paused.
+        // NSWorkspace power notifications are not guaranteed main-thread; hop
+        // explicitly before touching @Published state and invalidating the
+        // main-runloop Timer.
         // We intentionally do NOT auto-resume on wake; the user must re-engage.
-        if engine.isRunning {
-            engine.pause()
-            engine.saveState()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.engine.isRunning else { return }
+            self.engine.pause()
+            self.engine.saveState()
         }
     }
 
