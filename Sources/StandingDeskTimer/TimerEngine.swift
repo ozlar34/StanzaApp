@@ -184,7 +184,7 @@ class TimerEngine: ObservableObject {
         return f.string(from: Date())
     }
 
-    private func rolloverTodayIfNeeded() {
+    func rolloverTodayIfNeeded() {
         let now = TimerEngine.currentDayKey()
         guard now != todayKey else { return }
         todayKey = now

@@ -43,6 +43,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // Update menu bar title every second
         let tt = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            // Roll over totals if midnight passed, even while paused.
+            self?.engine.rolloverTodayIfNeeded()
             self?.updateStatusBarTitle()
         }
         RunLoop.main.add(tt, forMode: .common)
