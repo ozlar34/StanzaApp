@@ -376,6 +376,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 matching: [.keyDown]
             ) { [weak self] event in
                 if event.keyCode == 53 {  // Esc
+                    if self?.engine.isEditingCustomTime == true {
+                        // Cancel the edit instead of closing the panel.
+                        // MenuView's onChange(of: isEditingCustomTime) will tear down its local edit state.
+                        self?.engine.isEditingCustomTime = false
+                        return nil
+                    }
                     self?.closeMenuPanel()
                     return nil
                 }
