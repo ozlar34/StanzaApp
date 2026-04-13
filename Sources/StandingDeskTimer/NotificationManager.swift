@@ -2,10 +2,12 @@ import Foundation
 import UserNotifications
 import AppKit
 
-class NotificationManager {
+class NotificationManager: NSObject, NSSoundDelegate {
     static let shared = NotificationManager()
 
-    private init() {}
+    private var activeSound: NSSound?
+
+    private override init() {}
 
     func requestAuthorization() {
         let center = UNUserNotificationCenter.current()
@@ -73,10 +75,20 @@ class NotificationManager {
             return
         }
         if let sound = NSSound(contentsOf: url, byReference: false) {
+            sound.delegate = self
+            activeSound = sound
             sound.play()
         } else {
             print("[NotificationManager] NSSound failed to load \(url.path); falling back to beep")
             NSSound.beep()
         }
+    }
+
+    func sound(_ sound: NSSound, didFinishPlaying finishedPlaying: Bool) {
+        guard finishedPlaying, sound === activeSound else { return }
+        activeSound = nil
+        sound.delegate = nil
+        let replay = sound.copy() as? NSSound
+        replay?.play()
     }
 }
