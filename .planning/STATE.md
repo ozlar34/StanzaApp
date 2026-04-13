@@ -47,6 +47,7 @@ updated: 2026-04-13
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 260413-1ms | UI refresh pass for MenuView: stronger timer hierarchy, minimal icon footer, remove adjust buttons with tap-to-edit time, paused state visual, softer mode palette, cross-fade transitions | 2026-04-13 | a522119 | [260413-1ms-ui-refresh-pass-for-menuview-stronger-ti](./quick/260413-1ms-ui-refresh-pass-for-menuview-stronger-ti/) |
+| 260413-jhz | Fix cycle-complete crash on other machines: make playAlarmSound resilient + fix build script bundle path | 2026-04-13 | 733a695 | [260413-jhz-fix-cycle-complete-crash-on-other-machin](./quick/260413-jhz-fix-cycle-complete-crash-on-other-machin/) |
 
 ## Session Continuity
 
@@ -61,4 +62,4 @@ updated: 2026-04-13
 **Build command:** `./build-and-run.sh`
 
 ---
-*Last updated: 2026-04-13 - Completed quick task 260413-1ms: UI refresh pass for MenuView*
+*Last updated: 2026-04-13 - Completed quick task 260413-jhz: Fix cycle-complete crash on other machines*
