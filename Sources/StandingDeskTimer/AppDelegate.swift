@@ -41,16 +41,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         setupStatusItem()
 
         // Update menu bar title every second
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let tt = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.updateStatusBarTitle()
         }
-        RunLoop.main.add(tickTimer!, forMode: .common)
+        RunLoop.main.add(tt, forMode: .common)
+        tickTimer = tt
 
         // Persist state every 10 seconds
-        persistTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
+        let pt = Timer(timeInterval: 10.0, repeats: true) { [weak self] _ in
             self?.engine.saveState()
         }
-        RunLoop.main.add(persistTimer!, forMode: .common)
+        RunLoop.main.add(pt, forMode: .common)
+        persistTimer = pt
 
         // Initial title update
         updateStatusBarTitle()
