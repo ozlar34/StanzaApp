@@ -247,12 +247,12 @@ struct MenuView: View {
                 mm = m; ss = 0
             case 3:
                 // "430" → 4:30
-                mm = Int(trimmed.prefix(1)) ?? -1
-                ss = Int(trimmed.suffix(2)) ?? -1
+                guard let m = Int(trimmed.prefix(1)), let s = Int(trimmed.suffix(2)) else { return nil }
+                mm = m; ss = s
             case 4:
                 // "1230" → 12:30
-                mm = Int(trimmed.prefix(2)) ?? -1
-                ss = Int(trimmed.suffix(2)) ?? -1
+                guard let m = Int(trimmed.prefix(2)), let s = Int(trimmed.suffix(2)) else { return nil }
+                mm = m; ss = s
             default:
                 return nil
             }
