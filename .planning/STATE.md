@@ -48,6 +48,7 @@ updated: 2026-04-13
 |---|-------------|------|--------|-----------|
 | 260413-1ms | UI refresh pass for MenuView: stronger timer hierarchy, minimal icon footer, remove adjust buttons with tap-to-edit time, paused state visual, softer mode palette, cross-fade transitions | 2026-04-13 | a522119 | [260413-1ms-ui-refresh-pass-for-menuview-stronger-ti](./quick/260413-1ms-ui-refresh-pass-for-menuview-stronger-ti/) |
 | 260413-jhz | Fix cycle-complete crash on other machines: make playAlarmSound resilient + fix build script bundle path | 2026-04-13 | 733a695 | [260413-jhz-fix-cycle-complete-crash-on-other-machin](./quick/260413-jhz-fix-cycle-complete-crash-on-other-machin/) |
+| 260413-kgx | Close all 4 HIGH + 6 MEDIUM code-review findings (tick crediting drift, hotkey/observer cleanup, sleep thread safety, restore cycle walk, paused-state persistence, rollover while paused, diagnostic logging, parse hardening) | 2026-04-13 | 89fbfe8..529d6c8 | [260413-kgx-fix-high-and-medium-findings-from-code-r](./quick/260413-kgx-fix-high-and-medium-findings-from-code-r/) |
 
 ## Session Continuity
 
@@ -62,4 +63,4 @@ updated: 2026-04-13
 **Build command:** `./build-and-run.sh`
 
 ---
-*Last updated: 2026-04-13 - Completed quick task 260413-jhz: Fix cycle-complete crash on other machines*
+*Last updated: 2026-04-13 - Completed quick task 260413-kgx: Closed all HIGH/MEDIUM code review findings*
