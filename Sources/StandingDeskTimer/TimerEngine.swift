@@ -209,10 +209,15 @@ class TimerEngine: ObservableObject {
     // MARK: - Persistence
 
     struct PersistedState: Codable {
-        let state: TimerState
+        let state: TimerState          // the active mode (never .paused on disk)
         let currentSeconds: Int
         let isRunning: Bool
         let savedAt: Date
+        let wasPaused: Bool?           // optional for backward compat with pre-kgx state.json
+
+        enum CodingKeys: String, CodingKey {
+            case state, currentSeconds, isRunning, savedAt, wasPaused
+        }
     }
 
     private var stateFileURL: URL {
@@ -227,7 +232,8 @@ class TimerEngine: ObservableObject {
             state: state == .paused ? previousState : state,
             currentSeconds: currentSeconds,
             isRunning: isRunning,
-            savedAt: Date()
+            savedAt: Date(),
+            wasPaused: state == .paused
         )
         if let data = try? JSONEncoder().encode(ps) {
             try? data.write(to: stateFileURL)
@@ -253,5 +259,14 @@ class TimerEngine: ObservableObject {
         previousState = ps.state
         currentSeconds = adjustedSeconds
         isRunning = false  // Always start paused; user must re-engage
+
+        // If the user had explicitly paused before quit, restore the paused UI
+        // state so the menu bar shows the pause composite. Pre-kgx state.json
+        // files omit this flag — default to false (treat as "was running,
+        // user must re-engage").
+        if ps.wasPaused == true {
+            previousState = ps.state
+            state = .paused
+        }
     }
 }
