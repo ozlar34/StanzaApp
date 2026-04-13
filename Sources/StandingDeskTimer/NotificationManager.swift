@@ -63,16 +63,19 @@ class NotificationManager {
         let appBundleURL = Bundle.main.bundleURL
         let resourceBundleURL = appBundleURL.appendingPathComponent("Contents/StandingDeskTimer_StandingDeskTimer.bundle")
         guard let resourceBundle = Bundle(url: resourceBundleURL) else {
+            print("[NotificationManager] Resource bundle not found at \(resourceBundleURL.path); falling back to beep")
             NSSound.beep()
             return
         }
         guard let url = resourceBundle.url(forResource: "alarm", withExtension: "wav") else {
+            print("[NotificationManager] alarm.wav missing in resource bundle; falling back to beep")
             NSSound.beep()
             return
         }
         if let sound = NSSound(contentsOf: url, byReference: false) {
             sound.play()
         } else {
+            print("[NotificationManager] NSSound failed to load \(url.path); falling back to beep")
             NSSound.beep()
         }
     }
