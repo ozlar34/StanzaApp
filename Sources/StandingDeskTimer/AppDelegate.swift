@@ -52,14 +52,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         RunLoop.main.add(persistTimer!, forMode: .common)
 
-        // Save state when app is terminating
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(applicationWillTerminate(_:)),
-            name: NSApplication.willTerminateNotification,
-            object: nil
-        )
-
         // Initial title update
         updateStatusBarTitle()
 
