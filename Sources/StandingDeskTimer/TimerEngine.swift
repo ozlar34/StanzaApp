@@ -247,16 +247,38 @@ class TimerEngine: ObservableObject {
             return
         }
 
-        // Adjust for time elapsed while app was closed
+        // Adjust for time elapsed while app was closed.
         let elapsed = Int(Date().timeIntervalSince(ps.savedAt))
+        var restoredState = ps.state
         var adjustedSeconds = ps.currentSeconds
 
-        if ps.isRunning {
-            adjustedSeconds = max(0, ps.currentSeconds - elapsed)
+        if ps.isRunning && elapsed > 0 {
+            // Walk forward through cycles until the remaining elapsed time
+            // fits within the current cycle. Each iteration consumes one
+            // full cycle. Bounded by elapsed / standingDuration iterations.
+            // We do NOT fire onCycleComplete — silent advance only, to avoid
+            // queueing many missed notifications.
+            var remaining = elapsed
+            while remaining >= adjustedSeconds {
+                remaining -= adjustedSeconds
+                switch restoredState {
+                case .sitting:
+                    restoredState = .standing
+                    adjustedSeconds = TimerEngine.standingDuration
+                case .standing:
+                    restoredState = .sitting
+                    adjustedSeconds = TimerEngine.sittingDuration
+                case .paused:
+                    // saveState never writes .paused as `state`, but handle defensively.
+                    restoredState = .standing
+                    adjustedSeconds = TimerEngine.standingDuration
+                }
+            }
+            adjustedSeconds -= remaining
         }
 
-        state = ps.state
-        previousState = ps.state
+        state = restoredState
+        previousState = restoredState
         currentSeconds = adjustedSeconds
         isRunning = false  // Always start paused; user must re-engage
 
@@ -265,7 +287,7 @@ class TimerEngine: ObservableObject {
         // files omit this flag — default to false (treat as "was running,
         // user must re-engage").
         if ps.wasPaused == true {
-            previousState = ps.state
+            previousState = restoredState
             state = .paused
         }
     }
