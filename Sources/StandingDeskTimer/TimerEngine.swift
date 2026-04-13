@@ -145,15 +145,15 @@ class TimerEngine: ObservableObject {
 
     private func tick() {
         rolloverTodayIfNeeded()
-        // Credit the active mode for this second *before* advancing, so the
-        // final tick of a cycle counts toward the mode that just finished.
-        switch state {
-        case .sitting: todaySittingSeconds += 1
-        case .standing: todayStandingSeconds += 1
-        case .paused: break
-        }
-
         if currentSeconds > 0 {
+            // Credit the mode that owns this second, then tick down. Only
+            // credit when seconds remain so we don't over-credit the outgoing
+            // mode on the cycle boundary (see HI-01).
+            switch state {
+            case .sitting: todaySittingSeconds += 1
+            case .standing: todayStandingSeconds += 1
+            case .paused: break
+            }
             currentSeconds -= 1
         } else {
             advanceCycle()
