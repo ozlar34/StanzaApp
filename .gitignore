@@ -3,3 +3,6 @@
 *.d
 Package.resolved
 .DS_Store
+.planning/
+.claude/
+CLAUDE.md

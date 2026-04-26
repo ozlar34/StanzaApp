@@ -1,8 +1,10 @@
-# Standing Desk Timer — Sit/Stand Reminder
+# StanzaApp
 
-A macOS menu bar app that cycles between sitting (30 min) and standing (15 min) with native notifications and alarm sound.
+A native macOS menu-bar timer for sit/stand desk cycles. SwiftUI + Swift Package Manager, no Xcode project, no Developer account required.
 
-Built with Swift + SwiftUI + Swift Package Manager. No Xcode project file, no Developer account required.
+![Menu bar and popover](docs/menubar.png)
+
+Cycles between sitting (30 min) and standing (15 min) with native notifications and a custom alarm sound. Glanceable mode from the menu bar, popover for controls, state persists across restarts.
 
 ## Requirements
 
