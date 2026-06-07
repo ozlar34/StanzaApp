@@ -15,14 +15,14 @@ Cycles between sitting (30 min) and standing (15 min) with native notifications 
 ## Installation
 
 ```bash
-git clone <repo>
-cd StandingDeskTimer
+git clone https://github.com/ozlar34/StanzaApp.git
+cd StanzaApp
 ./build-and-run.sh
 ```
 
 The script will:
 1. Build in Release mode via `swift build -c release`
-2. Package as a minimal `.app` bundle at `/tmp/StandingDeskTimer.app`
+2. Package as a minimal `.app` bundle at `/Applications/Stanza.app`
 3. Ad-hoc code sign (works without a paid Developer account)
 4. Launch the app
 
@@ -64,7 +64,6 @@ When you reopen the app, it resumes from the saved state (adjusting for time ela
 - Requires macOS 13+
 - No auto-launch on login yet (launch manually or add to Login Items in System Settings)
 - No duration customization UI yet (edit `TimerEngine.swift` constants to change durations — per-cycle adjust is available via the popover ±1/±5 buttons, but the base 30/15 defaults remain in code)
-- App lives at `/tmp/StandingDeskTimer.app` — re-run `build-and-run.sh` after a system restart
 
 ## Future Ideas
 
@@ -76,7 +75,7 @@ When you reopen the app, it resumes from the saved state (adjusting for time ela
 ## Build Only (no launch)
 
 ```bash
-cd StandingDeskTimer
+cd StanzaApp
 swift build -c release
 ```
 
