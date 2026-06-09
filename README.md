@@ -1,3 +1,5 @@
+![StanzaApp — menu-bar timer for sit / stand desk cycles](docs/banner.png)
+
 # StanzaApp
 
 A native macOS menu-bar timer for sit/stand desk cycles. SwiftUI + Swift Package Manager, no Xcode project, no Developer account required.
