@@ -2,7 +2,13 @@
 
 # StanzaApp
 
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+
 A native macOS menu-bar timer for sit/stand desk cycles. SwiftUI + Swift Package Manager, no Xcode project, no Developer account required.
+
+Named **Stanza** — a timed interval, like a stanza of verse.
+
+Built with [Claude Code](https://claude.ai/code).
 
 ![Menu bar and popover](docs/menubar.png)
 
@@ -64,13 +70,11 @@ When you reopen the app, it resumes from the saved state (adjusting for time ela
 ## Known Limitations
 
 - Requires macOS 13+
-- No auto-launch on login yet (launch manually or add to Login Items in System Settings)
 - No duration customization UI yet (edit `TimerEngine.swift` constants to change durations — per-cycle adjust is available via the popover ±1/±5 buttons, but the base 30/15 defaults remain in code)
 
 ## Future Ideas
 
 - Settings popover: adjust sit/stand durations
-- Launch at login via ServiceManagement
 - Smart desk API integration (auto-detect desk position)
 - Custom alarm sound support
 
