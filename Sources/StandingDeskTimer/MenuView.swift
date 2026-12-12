@@ -105,10 +105,14 @@ struct MenuView: View {
                     // Overtime drops the "+" (it pushed the digits past the
                     // ring) and says what to do in a caption instead.
                     VStack(spacing: 2) {
-                        Text(engine.formattedTime.replacingOccurrences(of: "+", with: ""))
+                        Text(ringTime)
                             .font(.system(size: 36, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .foregroundColor(.primary)
+                            // Shrink rather than cross the ring on long overtime.
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .frame(maxWidth: 100)
                         if engine.isOvertime {
                             Text("TIME TO \(switchTargetLabel == "standing" ? "STAND" : "SIT")")
                                 .font(.system(size: 8, weight: .semibold))
@@ -298,6 +302,15 @@ struct MenuView: View {
     }
 
     // MARK: - Helpers
+
+    /// Time inside the ring: no overtime "+" (the caption says it), and
+    /// H:MM:SS from one hour on, so "163:33" reads as "2:43:33".
+    private var ringTime: String {
+        let total = abs(engine.currentSeconds)
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s)
+                     : String(format: "%02d:%02d", m, s)
+    }
 
     private var stateTitle: String {
         switch engine.state {
