@@ -48,7 +48,7 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 
 ## Stream Deck Key (optional)
 
-`streamdeck-plugin/com.oguz.stanza.sdPlugin` is a small Stream Deck plugin. Its key shows Stanza's live mode and toggles pause/resume when pressed.
+`streamdeck-plugin/com.oguz.stanza.sdPlugin` is a small Stream Deck plugin. Its key shows Stanza's live mode with the time left (`MM:SS`) and toggles pause/resume when pressed.
 
 | Key image | Meaning |
 |-----------|---------|
@@ -58,7 +58,8 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 | Dim circle | Stanza not running (no fresh `state.json`) — press to launch it |
 
 How it works:
-- The plugin reads `state.json` every 2 seconds. Stanza writes it every 10 seconds and on every mode change. A file older than 30 seconds means Stanza is not running.
+- The plugin reads `state.json` every second. Stanza writes it every 10 seconds, on every mode change, and when you reset or type a new time. A file older than 30 seconds means Stanza is not running.
+- The countdown is derived from the last save (`currentSeconds` minus the seconds since `savedAt`), so Stanza does not need to write the file every second.
 - A key press posts the distributed notification `com.oguz.stanza.toggle`. Stanza observes it and pauses or resumes, like the global hotkey. This needs no Accessibility permission.
 - Plain Node.js (Stream Deck's bundled runtime), no npm dependencies, no build step.
 

@@ -113,6 +113,7 @@ class TimerEngine: ObservableObject {
         case .paused:
             currentSeconds = (previousState == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
         }
+        saveState()  // time-only change: persist now so external readers (Stream Deck) stay in sync
     }
 
     /// Nudges the current cycle's remaining time. Positive delta adds time, negative subtracts.
@@ -121,6 +122,7 @@ class TimerEngine: ObservableObject {
     /// `@Published` on `currentSeconds` propagates the update to the UI automatically.
     func adjustCurrentCycle(bySeconds delta: Int) {
         currentSeconds = max(1, currentSeconds + delta)
+        saveState()
     }
 
     /// Sets the current cycle's remaining time to an absolute value in seconds.
@@ -131,6 +133,7 @@ class TimerEngine: ObservableObject {
     /// propagates the update to the UI automatically.
     func setCurrentCycleSeconds(_ seconds: Int) {
         currentSeconds = max(1, seconds)
+        saveState()
     }
 
     // MARK: - Internal

@@ -8,10 +8,19 @@
   "Category": "Stanza",
   "CategoryIcon": "imgs/plugin",
   "CodePath": "plugin.js",
-  "Nodejs": { "Version": "24" },
+  "Nodejs": {
+    "Version": "24"
+  },
   "SDKVersion": 2,
-  "Software": { "MinimumVersion": "6.5" },
-  "OS": [{ "Platform": "mac", "MinimumVersion": "13" }],
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
+  ],
   "Actions": [
     {
       "UUID": "com.oguz.stanza.status",
@@ -21,10 +30,30 @@
       "DisableAutomaticStates": true,
       "SupportedInMultiActions": false,
       "States": [
-        { "Name": "Sitting",  "Image": "imgs/sitting",  "ShowTitle": false },
-        { "Name": "Standing", "Image": "imgs/standing", "ShowTitle": false },
-        { "Name": "Paused",   "Image": "imgs/paused",   "ShowTitle": false },
-        { "Name": "Off",      "Image": "imgs/off",      "ShowTitle": false }
+        {
+          "Name": "Sitting",
+          "Image": "imgs/sitting",
+          "TitleAlignment": "bottom",
+          "FontSize": 16
+        },
+        {
+          "Name": "Standing",
+          "Image": "imgs/standing",
+          "TitleAlignment": "bottom",
+          "FontSize": 16
+        },
+        {
+          "Name": "Paused",
+          "Image": "imgs/paused",
+          "TitleAlignment": "bottom",
+          "FontSize": 16
+        },
+        {
+          "Name": "Off",
+          "Image": "imgs/off",
+          "TitleAlignment": "bottom",
+          "FontSize": 16
+        }
       ]
     }
   ]

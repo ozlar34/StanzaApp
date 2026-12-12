@@ -1,5 +1,6 @@
 #!/usr/bin/env swift
-// Generates the Stream Deck plugin key images (white glyph on dark background).
+// Generates the Stream Deck plugin key images (white glyph on dark background,
+// glyph in the top two thirds; the plugin writes the MM:SS title below it).
 // Run from the repo root: swift Scripts/generate-streamdeck-icons.swift
 
 import AppKit
@@ -13,6 +14,10 @@ func draw(_ glyph: Glyph, bg: CGColor?, ink: CGColor, ctx: CGContext) {
     if let bg {
         ctx.setFillColor(bg)
         ctx.fill(CGRect(x: 0, y: 0, width: 144, height: 144))
+        // Key image: shrink the glyph and lift it, leaving the bottom third
+        // free for the countdown title the plugin draws there.
+        ctx.translateBy(x: 20, y: 40)
+        ctx.scaleBy(x: 0.72, y: 0.72)
     }
     ctx.setStrokeColor(ink)
     ctx.setFillColor(ink)

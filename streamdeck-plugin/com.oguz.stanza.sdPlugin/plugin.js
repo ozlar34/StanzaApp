@@ -9,7 +9,7 @@ const { execFile } = require("node:child_process");
 
 const STATE_FILE = path.join(os.homedir(), "Library/Application Support/StandingDeskTimer/state.json");
 const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
-const POLL_MS = 2000;
+const POLL_MS = 1000; // also the countdown tick; the file is ~100 bytes
 // Stanza rewrites state.json every 10 s while running; older than this = not running.
 const STALE_AFTER_S = 30;
 // Swift's JSONEncoder writes Date as seconds since 2001-01-01, not since 1970.
@@ -18,33 +18,36 @@ const STATE = { sitting: 0, standing: 1, paused: 2, off: 3 }; // indexes into ma
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
-const visible = new Map(); // key context -> last state index sent
+const visible = new Map(); // key context -> last { state, title } sent
 
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 const log = (message) => send({ event: "logMessage", payload: { message: `[stanza] ${message}` } });
 
+const mmss = (sec) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+
+/** Returns { state, title } for the key. Time left is derived from the last save, not re-read from Stanza. */
 function readStanzaState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
     const ageS = Date.now() / 1000 - (s.savedAt + APPLE_EPOCH_OFFSET_S);
-    if (!(ageS < STALE_AFTER_S)) return STATE.off;
-    if (s.wasPaused || !s.isRunning) return STATE.paused;
-    return s.state === "standing" ? STATE.standing : STATE.sitting;
+    if (!(ageS < STALE_AFTER_S)) return { state: STATE.off, title: "" };
+    if (s.wasPaused || !s.isRunning) return { state: STATE.paused, title: mmss(s.currentSeconds) };
+    const left = Math.max(0, s.currentSeconds - Math.floor(ageS));
+    return { state: s.state === "standing" ? STATE.standing : STATE.sitting, title: mmss(left) };
   } catch {
-    return STATE.off; // missing or half-written file: neutral, retry next poll
+    return { state: STATE.off, title: "" }; // missing or half-written file: neutral, retry next poll
   }
 }
 
 function refresh(force = false) {
-  const state = readStanzaState();
-  if (visible.size && [...visible.values()].some((last) => last !== state)) {
-    log(`key -> ${Object.keys(STATE)[state]}`);
-  }
+  const { state, title } = readStanzaState();
   for (const [context, last] of visible) {
-    if (force || last !== state) {
+    if (force || last.state !== state) {
+      log(`key -> ${Object.keys(STATE)[state]} ${title}`);
       send({ event: "setState", context, payload: { state } });
-      visible.set(context, state);
     }
+    if (force || last.title !== title) send({ event: "setTitle", context, payload: { title } });
+    visible.set(context, { state, title });
   }
 }
 
@@ -53,7 +56,7 @@ function onKeyDown(context) {
     if (err) { log(`key action failed: ${err.message}`); send({ event: "showAlert", context }); }
     setTimeout(refresh, 400); // Stanza saves on mode change; show it right away
   };
-  if (readStanzaState() === STATE.off) {
+  if (readStanzaState().state === STATE.off) {
     execFile("open", ["-b", STANZA_BUNDLE_ID], done); // not running: launch it
   } else {
     // Distributed notification that Stanza observes; same as its pause/resume hotkey.
@@ -69,7 +72,7 @@ ws.onopen = () => {
 };
 ws.onmessage = ({ data }) => {
   const { event, context } = JSON.parse(data);
-  if (event === "willAppear") { visible.set(context, -1); refresh(true); }
+  if (event === "willAppear") { visible.set(context, {}); refresh(true); }
   else if (event === "willDisappear") visible.delete(context);
   else if (event === "keyDown") onKeyDown(context);
 };
