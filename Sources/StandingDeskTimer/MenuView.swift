@@ -61,7 +61,9 @@ struct MenuView: View {
                 Circle()
                     .trim(from: 0, to: progressFraction)
                     .stroke(
-                        stateColor,
+                        // Overtime: the ring is full; dim it so it reads as
+                        // "waiting for you", not as a loud solid circle.
+                        stateColor.opacity(engine.isOvertime ? 0.35 : 1.0),
                         style: StrokeStyle(
                             lineWidth: 4,
                             lineCap: .round,
@@ -100,13 +102,23 @@ struct MenuView: View {
                             if !focused && isEditingTime { cancelEdit() }
                         })
                 } else {
-                    Text(engine.formattedTime)
-                        .font(.system(size: 36, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(.primary)
-                        .opacity(engine.state == .paused ? pulseOpacity : 1.0)
-                        .contentShape(Rectangle())
-                        .onTapGesture { beginEdit() }
+                    // Overtime drops the "+" (it pushed the digits past the
+                    // ring) and says what to do in a caption instead.
+                    VStack(spacing: 2) {
+                        Text(engine.formattedTime.replacingOccurrences(of: "+", with: ""))
+                            .font(.system(size: 36, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(.primary)
+                        if engine.isOvertime {
+                            Text("TIME TO \(switchTargetLabel == "standing" ? "STAND" : "SIT")")
+                                .font(.system(size: 8, weight: .semibold))
+                                .tracking(1.5)
+                                .foregroundColor(stateColor)
+                        }
+                    }
+                    .opacity(engine.state == .paused ? pulseOpacity : 1.0)
+                    .contentShape(Rectangle())
+                    .onTapGesture { beginEdit() }
                 }
             }
             .padding(.vertical, 16)
