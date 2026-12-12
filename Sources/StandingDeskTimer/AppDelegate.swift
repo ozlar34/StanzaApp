@@ -88,8 +88,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Register global hotkey: Ctrl+Shift+Cmd+S
         registerGlobalHotKey()
 
-        // Auto-pause when the Mac goes to sleep or the screen locks so we
-        // don't fire "time to stand" notifications while the user is away.
+        // Auto-pause when the Mac sleeps or the screen locks, and auto-resume
+        // when the user is back, so the timer is never silently stopped.
         registerSleepObservers()
     }
 
@@ -107,18 +107,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             name: NSWorkspace.screensDidSleepNotification,
             object: nil
         )
+        // Display wake without a lock screen (no password set) — resume only if
+        // the session is not locked. The screen can also wake while still locked
+        // (a notification, a mouse bump), so the lock check matters.
+        wsCenter.addObserver(
+            self,
+            selector: #selector(systemDidWake(_:)),
+            name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
+
+        // Screen lock / unlock. These names are not in Apple's public docs but
+        // are widely used and need no entitlement.
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(self, selector: #selector(systemDidSleep(_:)),
+                        name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        dnc.addObserver(self, selector: #selector(screenDidUnlock(_:)),
+                        name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
     }
 
     @objc private func systemDidSleep(_ notification: Notification) {
         // NSWorkspace power notifications are not guaranteed main-thread; hop
         // explicitly before touching @Published state and invalidating the
         // main-runloop Timer.
-        // We intentionally do NOT auto-resume on wake; the user must re-engage.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.engine.isRunning else { return }
-            self.engine.pause()
-            self.engine.saveState()
+            self?.engine.systemPause()
         }
+    }
+
+    @objc private func screenDidUnlock(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            self?.engine.systemResume()
+        }
+    }
+
+    @objc private func systemDidWake(_ notification: Notification) {
+        // Give the lock screen a moment to come up before checking it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, !Self.isSessionLocked() else { return }
+            self.engine.systemResume()
+        }
+    }
+
+    private static func isSessionLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
     private func registerLoginItem() {

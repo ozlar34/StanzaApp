@@ -29,6 +29,14 @@ class TimerEngine: ObservableObject {
 
     private var timer: Timer?
     private var previousState: TimerState = .sitting
+
+    /// Set when the system (screen lock, sleep) paused the timer, not the user.
+    /// Only a system pause auto-resumes; a manual pause stays paused.
+    private var systemPausedAt: Date?
+
+    /// Away at least this long → resume into a fresh sitting cycle, because
+    /// being away already counted as a break.
+    static let freshCycleAfterAway: TimeInterval = 300
     private var todayKey: String = TimerEngine.currentDayKey()
 
     private enum Keys {
@@ -75,6 +83,7 @@ class TimerEngine: ObservableObject {
 
     func start() {
         guard !isRunning else { return }
+        systemPausedAt = nil
         isRunning = true
         if state == .paused {
             state = previousState
@@ -84,10 +93,34 @@ class TimerEngine: ObservableObject {
 
     func pause() {
         guard isRunning else { return }
+        systemPausedAt = nil
         isRunning = false
         previousState = state
         state = .paused
         stopTimer()
+    }
+
+    /// Pause because the screen locked or the Mac slept. Unlike `pause()`,
+    /// this one is undone automatically by `systemResume()`.
+    func systemPause() {
+        guard isRunning else { return }
+        pause()
+        systemPausedAt = Date()
+        saveState()
+    }
+
+    /// Resume after unlock/wake — only if the system (not the user) paused.
+    func systemResume() {
+        guard state == .paused, let pausedAt = systemPausedAt else { return }
+        if Date().timeIntervalSince(pausedAt) >= TimerEngine.freshCycleAfterAway {
+            beginFreshSittingCycle()
+        }
+        start()
+    }
+
+    private func beginFreshSittingCycle() {
+        previousState = .sitting
+        currentSeconds = TimerEngine.sittingDuration
     }
 
     func toggleRunning() {
@@ -104,6 +137,7 @@ class TimerEngine: ObservableObject {
         if isRunning {
             startTimer()
         }
+        saveState()  // while paused, no @Published mode change fires the saver
     }
 
     func resetCurrent() {
@@ -169,16 +203,16 @@ class TimerEngine: ObservableObject {
         }
     }
 
+    /// Moves to the other mode. Uses `activeMode` so a switch while paused in
+    /// standing goes to sitting (it used to go to standing), and stays paused
+    /// so "not running" always shows as paused.
     private func advanceCycle() {
-        switch state {
-        case .sitting, .paused:
-            state = .standing
-            currentSeconds = TimerEngine.standingDuration
-        case .standing:
-            state = .sitting
-            currentSeconds = TimerEngine.sittingDuration
+        let next: TimerState = (activeMode == .standing) ? .sitting : .standing
+        currentSeconds = (next == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
+        previousState = next
+        if state != .paused {
+            state = next
         }
-        previousState = state
     }
 
     // MARK: - Daily totals
@@ -222,9 +256,10 @@ class TimerEngine: ObservableObject {
         let isRunning: Bool
         let savedAt: Date
         let wasPaused: Bool?           // optional for backward compat with pre-kgx state.json
+        let systemPausedAt: Date?      // set only for a lock/sleep pause; optional for old files
 
         enum CodingKeys: String, CodingKey {
-            case state, currentSeconds, isRunning, savedAt, wasPaused
+            case state, currentSeconds, isRunning, savedAt, wasPaused, systemPausedAt
         }
     }
 
@@ -241,10 +276,12 @@ class TimerEngine: ObservableObject {
             currentSeconds: currentSeconds,
             isRunning: isRunning,
             savedAt: Date(),
-            wasPaused: state == .paused
+            wasPaused: state == .paused,
+            systemPausedAt: systemPausedAt
         )
         if let data = try? JSONEncoder().encode(ps) {
-            try? data.write(to: stateFileURL)
+            // Atomic, so the Stream Deck plugin never reads a half-written file.
+            try? data.write(to: stateFileURL, options: .atomic)
         }
         persistTodayTotals()
     }
@@ -252,6 +289,7 @@ class TimerEngine: ObservableObject {
     func restoreState() {
         guard let data = try? Data(contentsOf: stateFileURL),
               let ps = try? JSONDecoder().decode(PersistedState.self, from: data) else {
+            start()  // first launch: run by default
             return
         }
 
@@ -288,15 +326,21 @@ class TimerEngine: ObservableObject {
         state = restoredState
         previousState = restoredState
         currentSeconds = adjustedSeconds
-        isRunning = false  // Always start paused; user must re-engage
+        isRunning = false
 
-        // If the user had explicitly paused before quit, restore the paused UI
-        // state so the menu bar shows the pause composite. Pre-kgx state.json
-        // files omit this flag — default to false (treat as "was running,
-        // user must re-engage").
-        if ps.wasPaused == true {
-            previousState = restoredState
+        // A manual pause survives a relaunch. Anything else — it was running,
+        // or the system paused it for lock/sleep — runs again, so the app is
+        // never silently stopped after login. Away 5+ min → fresh sit cycle.
+        let manuallyPaused = ps.wasPaused == true && ps.systemPausedAt == nil
+        if manuallyPaused {
             state = .paused
+            return
         }
+        let awaySince = ps.systemPausedAt ?? ps.savedAt
+        if Date().timeIntervalSince(awaySince) >= TimerEngine.freshCycleAfterAway {
+            state = .sitting
+            beginFreshSittingCycle()
+        }
+        start()
     }
 }
