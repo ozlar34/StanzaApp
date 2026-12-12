@@ -8,8 +8,8 @@ enum TimerState: String, Codable {
 }
 
 class TimerEngine: ObservableObject {
-    static let sittingDuration = 1800  // 30 minutes
-    static let standingDuration = 900  // 15 minutes
+    static let sittingDuration = 1500  // 25 minutes
+    static let standingDuration = 300  // 5 minutes "up": stand and move
 
     @Published var state: TimerState = .sitting
     @Published var currentSeconds: Int = sittingDuration
@@ -58,10 +58,15 @@ class TimerEngine: ObservableObject {
     }
 
     var formattedTime: String {
-        let minutes = currentSeconds / 60
-        let seconds = currentSeconds % 60
-        return String(format: "%02d:%02d", minutes, seconds)
+        let total = abs(currentSeconds)
+        let mmss = String(format: "%02d:%02d", total / 60, total % 60)
+        return currentSeconds < 0 ? "+" + mmss : mmss
     }
+
+    /// The phase's time is up and the user has not switched yet. The timer
+    /// keeps counting (negative = overtime) and keeps crediting the mode the
+    /// user is really in — a phase never switches on its own.
+    var isOvertime: Bool { currentSeconds <= 0 }
 
     var stateLabel: String {
         switch state {
@@ -121,6 +126,17 @@ class TimerEngine: ObservableObject {
     private func beginFreshSittingCycle() {
         previousState = .sitting
         currentSeconds = TimerEngine.sittingDuration
+    }
+
+    /// Hotkey / Stream Deck key. During overtime the press means "I switched"
+    /// (stood up, or sat down); otherwise it pauses or resumes. The popover's
+    /// pause button calls `toggleRunning()` and always pauses.
+    func keyPress() {
+        if isRunning && isOvertime {
+            switchNow()
+        } else {
+            toggleRunning()
+        }
     }
 
     func toggleRunning() {
@@ -187,18 +203,16 @@ class TimerEngine: ObservableObject {
 
     private func tick() {
         rolloverTodayIfNeeded()
-        if currentSeconds > 0 {
-            // Credit the mode that owns this second, then tick down. Only
-            // credit when seconds remain so we don't over-credit the outgoing
-            // mode on the cycle boundary (see HI-01).
-            switch state {
-            case .sitting: todaySittingSeconds += 1
-            case .standing: todayStandingSeconds += 1
-            case .paused: break
-            }
-            currentSeconds -= 1
-        } else {
-            advanceCycle()
+        // Credit the mode the user is in, then count down — past zero into
+        // overtime. The switch waits for the user to confirm it, so standing
+        // time is only counted once they actually stand.
+        switch state {
+        case .sitting: todaySittingSeconds += 1
+        case .standing: todayStandingSeconds += 1
+        case .paused: break
+        }
+        currentSeconds -= 1
+        if currentSeconds == 0 {
             onCycleComplete?()
         }
     }
@@ -293,34 +307,14 @@ class TimerEngine: ObservableObject {
             return
         }
 
-        // Adjust for time elapsed while app was closed.
+        // Adjust for time elapsed while the app was closed. Phases never
+        // switch on their own, so the time just runs on (into overtime).
+        // saveState never writes .paused as `state`; map it defensively.
         let elapsed = Int(Date().timeIntervalSince(ps.savedAt))
-        var restoredState = ps.state
+        let restoredState: TimerState = (ps.state == .standing) ? .standing : .sitting
         var adjustedSeconds = ps.currentSeconds
-
         if ps.isRunning && elapsed > 0 {
-            // Walk forward through cycles until the remaining elapsed time
-            // fits within the current cycle. Each iteration consumes one
-            // full cycle. Bounded by elapsed / standingDuration iterations.
-            // We do NOT fire onCycleComplete — silent advance only, to avoid
-            // queueing many missed notifications.
-            var remaining = elapsed
-            while remaining >= adjustedSeconds {
-                remaining -= adjustedSeconds
-                switch restoredState {
-                case .sitting:
-                    restoredState = .standing
-                    adjustedSeconds = TimerEngine.standingDuration
-                case .standing:
-                    restoredState = .sitting
-                    adjustedSeconds = TimerEngine.sittingDuration
-                case .paused:
-                    // saveState never writes .paused as `state`, but handle defensively.
-                    restoredState = .standing
-                    adjustedSeconds = TimerEngine.standingDuration
-                }
-            }
-            adjustedSeconds -= remaining
+            adjustedSeconds -= elapsed
         }
 
         state = restoredState

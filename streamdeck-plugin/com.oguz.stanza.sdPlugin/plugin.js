@@ -23,7 +23,11 @@ const visible = new Map(); // key context -> last { state, title } sent
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 const log = (message) => send({ event: "logMessage", payload: { message: `[stanza] ${message}` } });
 
-const mmss = (sec) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+// Negative = overtime (the phase ran out, the user has not switched yet): "+MM:SS".
+const mmss = (sec) => {
+  const t = Math.abs(sec);
+  return `${sec < 0 ? "+" : ""}${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
 
 /** Returns { state, title } for the key. Time left is derived from the last save, not re-read from Stanza. */
 function readStanzaState() {
@@ -32,7 +36,7 @@ function readStanzaState() {
     const ageS = Date.now() / 1000 - (s.savedAt + APPLE_EPOCH_OFFSET_S);
     if (!(ageS < STALE_AFTER_S)) return { state: STATE.off, title: "" };
     if (s.wasPaused || !s.isRunning) return { state: STATE.paused, title: mmss(s.currentSeconds) };
-    const left = Math.max(0, s.currentSeconds - Math.floor(ageS));
+    const left = s.currentSeconds - Math.floor(ageS);
     return { state: s.state === "standing" ? STATE.standing : STATE.sitting, title: mmss(left) };
   } catch {
     return { state: STATE.off, title: "" }; // missing or half-written file: neutral, retry next poll

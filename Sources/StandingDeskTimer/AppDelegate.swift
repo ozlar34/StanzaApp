@@ -32,7 +32,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Wire cycle completion
         engine.onCycleComplete = { [weak self] in
             guard let self else { return }
-            NotificationManager.shared.notifyCycleChange(newState: self.engine.state)
+            NotificationManager.shared.notifyPhaseDue(phase: self.engine.state)
+        }
+        // The phase may have run out while the app was closed (restore lands
+        // in overtime without passing 0 on a tick) — remind once on launch.
+        if engine.isRunning && engine.isOvertime {
+            engine.onCycleComplete?()
         }
 
         // Create menu bar item
@@ -71,7 +76,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.engine.toggleRunning()
+            self?.engine.keyPress()
         }
 
         // Initial title update
@@ -192,7 +197,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             guard let userData else { return OSStatus(eventNotHandledErr) }
             let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
             DispatchQueue.main.async {
-                appDelegate.engine.toggleRunning()
+                appDelegate.engine.keyPress()
             }
             return noErr
         }
@@ -478,6 +483,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     ) {
         // Show notifications even when app is in foreground
         completionHandler([.banner, .sound])
+    }
+
+    /// A click on the "time to stand" alert confirms the user stood up. The
+    /// state check ignores a stale alert clicked later from Notification Center.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let isStandDue = response.notification.request.content.categoryIdentifier
+            == NotificationManager.standDueCategory
+        DispatchQueue.main.async { [weak self] in
+            defer { completionHandler() }
+            guard let self, isStandDue,
+                  response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+                  self.engine.state == .sitting, self.engine.isOvertime else { return }
+            self.engine.switchNow()
+        }
     }
 }
 

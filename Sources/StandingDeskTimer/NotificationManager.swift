@@ -20,7 +20,7 @@ class NotificationManager: NSObject, NSSoundDelegate {
         }
     }
 
-    func sendAlert(title: String, body: String) {
+    func sendAlert(title: String, body: String, category: String = "") {
         // Play system beep immediately (works without sound file in bundle)
         playAlarmSound()
 
@@ -28,6 +28,7 @@ class NotificationManager: NSObject, NSSoundDelegate {
         content.title = title
         content.body = body
         content.sound = .default
+        content.categoryIdentifier = category
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
@@ -42,17 +43,23 @@ class NotificationManager: NSObject, NSSoundDelegate {
         }
     }
 
-    func notifyCycleChange(newState: TimerState) {
-        switch newState {
-        case .standing:
-            sendAlert(
-                title: "Time to stand up!",
-                body: "Stand for 15 minutes. Stretch and move around."
-            )
+    /// Identifies the "time to stand" alert, so a click on it can confirm
+    /// the switch (see AppDelegate's didReceive).
+    static let standDueCategory = "stand-due"
+
+    /// The phase the user is in just ran out. Nothing has switched yet.
+    func notifyPhaseDue(phase: TimerState) {
+        switch phase {
         case .sitting:
             sendAlert(
-                title: "Time to sit down.",
-                body: "Sit for 30 minutes. Stay focused."
+                title: "Time to stand up!",
+                body: "Up for \(TimerEngine.standingDuration / 60) minutes: stand and walk a bit. Click here once you're up.",
+                category: NotificationManager.standDueCategory
+            )
+        case .standing:
+            sendAlert(
+                title: "\(TimerEngine.standingDuration / 60) minutes up — nice.",
+                body: "Sit down when you're ready, then switch in the menu or press the hotkey."
             )
         case .paused:
             break

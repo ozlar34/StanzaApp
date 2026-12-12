@@ -12,7 +12,7 @@ Built with [Claude Code](https://claude.ai/code).
 
 ![Menu bar and popover](docs/menubar.png)
 
-Cycles between sitting (30 min) and standing (15 min) with native notifications and a custom alarm sound. Glanceable mode from the menu bar, popover for controls, state persists across restarts.
+Cycles between sitting (25 min) and a short "up" break (5 min: stand and move) with native notifications and a custom alarm sound. Glanceable mode from the menu bar, popover for controls, state persists across restarts.
 
 ## Requirements
 
@@ -40,7 +40,7 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 
 - **Menu bar icon:** An SF Symbol indicating the active mode (sitting figure / standing figure) followed by the countdown (`MM:SS`). When paused, the mode icon dims and a pause glyph appears next to it, so you can still tell which mode you were in.
 - **Click icon:** Opens popover with controls
-- **Start:** Begin the 30-minute sitting cycle
+- **Start:** Begin the 25-minute sitting phase
 - **Pause:** Freeze the current countdown
 - **Switch Now:** Manually advance to the next cycle
 - **Adjust time:** Four buttons (−5, −1, +1, +5 minutes) nudge the current cycle's remaining time without advancing phases. Subtract is clamped at 1 second; add has no upper limit. Adjustments persist across app restart.
@@ -74,13 +74,16 @@ Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regen
 
 | Phase | Duration |
 |-------|----------|
-| Sitting | 30 minutes |
-| Standing | 15 minutes |
+| Sitting | 25 minutes |
+| Up (stand and move) | 5 minutes |
 
-When a cycle ends:
-- Native macOS notification fires ("Time to stand up!" / "Time to sit down.")
-- System alert sound plays (3 beeps)
-- Timer automatically starts the next cycle
+The split follows the research on breaking up sitting: frequent short breaks with light movement beat long static standing.
+
+When a phase ends:
+- A notification and the alarm sound fire
+- The phase does **not** switch on its own. The timer counts on as overtime (`+01:23`), so only time you really stood counts as standing
+- Confirm the switch by clicking the "Time to stand up!" notification, the switch button in the popover, or the hotkey / Stream Deck key (during overtime a press means "switch"; otherwise it pauses or resumes)
+- The up phase can run past 5 minutes, e.g. through a short meeting; switch back when you sit
 
 ## State Persistence
 
@@ -89,12 +92,12 @@ Timer state is saved to:
 ~/Library/Application Support/StandingDeskTimer/state.json
 ```
 
-When you reopen the app, it resumes from the saved state (adjusting for time elapsed while closed). The timer starts paused — press **Start** to resume.
+When you reopen the app, it resumes from the saved state and keeps running, unless you paused it yourself. It pauses when the screen locks or the Mac sleeps and resumes on unlock; after 5+ minutes away it starts a fresh sitting phase.
 
 ## Known Limitations
 
 - Requires macOS 13+
-- No duration customization UI yet (edit `TimerEngine.swift` constants to change durations — per-cycle adjust is available via the popover ±1/±5 buttons, but the base 30/15 defaults remain in code)
+- No duration customization UI yet (edit `TimerEngine.swift` constants to change durations — per-cycle adjust is available via the popover ±1/±5 buttons, but the base 25/5 defaults remain in code)
 
 ## Future Ideas
 

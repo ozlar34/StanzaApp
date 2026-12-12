@@ -218,7 +218,8 @@ struct MenuView: View {
     // MARK: - Inline edit helpers
 
     private func beginEdit() {
-        editBuffer = engine.formattedTime
+        // Drop the overtime "+" so the field holds a plain MM:SS to edit.
+        editBuffer = engine.formattedTime.replacingOccurrences(of: "+", with: "")
         isEditingTime = true
         engine.isEditingCustomTime = true
         // Defer focus to next runloop tick so the TextField exists.
