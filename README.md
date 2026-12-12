@@ -46,6 +46,29 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 - **Adjust time:** Four buttons (−5, −1, +1, +5 minutes) nudge the current cycle's remaining time without advancing phases. Subtract is clamped at 1 second; add has no upper limit. Adjustments persist across app restart.
 - **Quit:** Close the app (state is saved)
 
+## Stream Deck Key (optional)
+
+`streamdeck-plugin/com.oguz.stanza.sdPlugin` is a small Stream Deck plugin. Its key shows Stanza's live mode and toggles pause/resume when pressed.
+
+| Key image | Meaning |
+|-----------|---------|
+| Seated figure (indigo) | Sitting, timer running |
+| Standing figure (amber) | Standing, timer running |
+| Pause bars (grey) | Timer paused |
+| Dim circle | Stanza not running (no fresh `state.json`) — press to launch it |
+
+How it works:
+- The plugin reads `state.json` every 2 seconds. Stanza writes it every 10 seconds and on every mode change. A file older than 30 seconds means Stanza is not running.
+- A key press posts the distributed notification `com.oguz.stanza.toggle`. Stanza observes it and pauses or resumes, like the global hotkey. This needs no Accessibility permission.
+- Plain Node.js (Stream Deck's bundled runtime), no npm dependencies, no build step.
+
+Install (Stream Deck 6.5+):
+```bash
+ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
+  ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
+```
+Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regenerate the key images with `swift Scripts/generate-streamdeck-icons.swift`.
+
 ## Timer Cycles
 
 | Phase | Duration |

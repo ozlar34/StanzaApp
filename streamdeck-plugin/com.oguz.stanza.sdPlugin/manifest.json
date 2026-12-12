@@ -1,0 +1,31 @@
+{
+  "UUID": "com.oguz.stanza",
+  "Name": "Stanza",
+  "Version": "1.0.0.0",
+  "Author": "Oguz Oral",
+  "Description": "Shows Stanza's live sit/stand state on a key; press to pause or resume.",
+  "Icon": "imgs/plugin",
+  "Category": "Stanza",
+  "CategoryIcon": "imgs/plugin",
+  "CodePath": "plugin.js",
+  "Nodejs": { "Version": "24" },
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.5" },
+  "OS": [{ "Platform": "mac", "MinimumVersion": "13" }],
+  "Actions": [
+    {
+      "UUID": "com.oguz.stanza.status",
+      "Name": "Sit/Stand Status",
+      "Tooltip": "Live Stanza mode. Press to pause or resume.",
+      "Icon": "imgs/action",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [
+        { "Name": "Sitting",  "Image": "imgs/sitting",  "ShowTitle": false },
+        { "Name": "Standing", "Image": "imgs/standing", "ShowTitle": false },
+        { "Name": "Paused",   "Image": "imgs/paused",   "ShowTitle": false },
+        { "Name": "Off",      "Image": "imgs/off",      "ShowTitle": false }
+      ]
+    }
+  ]
+}

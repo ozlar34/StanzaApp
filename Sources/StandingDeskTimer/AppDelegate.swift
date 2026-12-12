@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -15,6 +16,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var persistTimer: Timer?
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyEventHandler: EventHandlerRef?
+    private var modeChangeSaver: AnyCancellable?
 
     /// Caches the last active (non-paused) mode so the menu bar can render
     /// "paused in sitting" vs "paused in standing" glanceably. TimerEngine's
@@ -56,6 +58,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         RunLoop.main.add(pt, forMode: .common)
         persistTimer = pt
+
+        // Also persist on every mode change (sit <-> stand, pause <-> resume)
+        // so external readers (the Stream Deck plugin) see it within seconds.
+        // @Published fires in willSet, so hop to the next main-loop turn
+        // before saving, or saveState() would read the old values.
+        modeChangeSaver = Publishers.CombineLatest(engine.$state, engine.$isRunning)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.engine.saveState() }
+
+        // External pause/resume trigger (used by the Stream Deck plugin).
+        // A distributed notification needs no Accessibility permission,
+        // unlike synthesizing the global hotkey.
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.oguz.stanza.toggle"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.engine.toggleRunning()
+        }
 
         // Initial title update
         updateStatusBarTitle()
