@@ -18,11 +18,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var hotKeyEventHandler: EventHandlerRef?
     private var modeChangeSaver: AnyCancellable?
 
-    /// Caches the last active (non-paused) mode so the menu bar can render
-    /// "paused in sitting" vs "paused in standing" glanceably. TimerEngine's
-    /// own `previousState` is private, so we track it here instead.
-    private var previousActiveMode: TimerState = .sitting
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hide from Dock
         NSApp.setActivationPolicy(.accessory)
@@ -222,11 +217,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private func updateStatusBarTitle() {
         guard let button = statusItem?.button else { return }
 
-        // Track last active (non-paused) mode locally, since engine.previousState is private.
-        if engine.state != .paused {
-            previousActiveMode = engine.state
-        }
-        let activeMode: TimerState = (engine.state == .paused) ? previousActiveMode : engine.state
+        // engine.activeMode is the mode on the clock, paused or not — so the
+        // icon stays right after a switch while paused or a paused relaunch.
+        let activeMode = engine.activeMode
 
         // 1. Pick SF Symbol for the active mode, with a fallback for older macOS.
         let symbolName: String
@@ -240,7 +233,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         case .standing:
             symbolName = "figure.stand"
         case .paused:
-            symbolName = "figure.seated.side"  // unreachable: activeMode is derived from previousActiveMode when paused
+            symbolName = "figure.seated.side"  // unreachable: activeMode is never .paused
         }
 
         Self.logSymbolChoiceOnce(symbolName)
