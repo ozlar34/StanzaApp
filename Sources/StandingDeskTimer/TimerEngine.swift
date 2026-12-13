@@ -37,6 +37,10 @@ class TimerEngine: ObservableObject {
     /// Away at least this long → resume into a fresh sitting cycle, because
     /// being away already counted as a break.
     static let freshCycleAfterAway: TimeInterval = 300
+
+    /// Sitting overtime this long → alert one more time. One alert at 0 is
+    /// easy to miss; one reminder catches that without nagging every minute.
+    static let sitReminderAfter = 600
     private var todayKey: String = TimerEngine.currentDayKey()
 
     private enum Keys {
@@ -175,6 +179,13 @@ class TimerEngine: ObservableObject {
         saveState()
     }
 
+    /// Gives the current phase `seconds` more, counted from now when in
+    /// overtime (`adjustCurrentCycle` would subtract the overtime first).
+    func snooze(bySeconds seconds: Int) {
+        currentSeconds = max(0, currentSeconds) + seconds
+        saveState()
+    }
+
     /// Sets the current cycle's remaining time to an absolute value in seconds.
     /// Clamps at 1 second on the low end (never 0 or negative). No upper clamp —
     /// caller is expected to have validated MM:SS input.
@@ -212,7 +223,8 @@ class TimerEngine: ObservableObject {
         case .paused: break
         }
         currentSeconds -= 1
-        if currentSeconds == 0 {
+        if currentSeconds == 0
+            || (state == .sitting && currentSeconds == -TimerEngine.sitReminderAfter) {
             onCycleComplete?()
         }
     }

@@ -14,7 +14,7 @@ const POLL_MS = 1000; // also the countdown tick; the file is ~100 bytes
 const STALE_AFTER_S = 30;
 // Swift's JSONEncoder writes Date as seconds since 2001-01-01, not since 1970.
 const APPLE_EPOCH_OFFSET_S = 978307200;
-const STATE = { sitting: 0, standing: 1, paused: 2, off: 3 }; // indexes into manifest States
+const STATE = { sitting: 0, standing: 1, paused: 2, off: 3, overtime: 4 }; // indexes into manifest States
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
@@ -37,7 +37,11 @@ function readStanzaState() {
     if (!(ageS < STALE_AFTER_S)) return { state: STATE.off, title: "" };
     if (s.wasPaused || !s.isRunning) return { state: STATE.paused, title: mmss(s.currentSeconds) };
     const left = s.currentSeconds - Math.floor(ageS);
-    return { state: s.state === "standing" ? STATE.standing : STATE.sitting, title: mmss(left) };
+    if (s.state === "standing") return { state: STATE.standing, title: mmss(left) };
+    // Sitting overtime: alternate the bright "stand up" image with the sitting
+    // one each second, so the key pulses until you press it (= switch).
+    const pulse = left <= 0 && Math.floor(Date.now() / 1000) % 2 === 0;
+    return { state: pulse ? STATE.overtime : STATE.sitting, title: mmss(left) };
   } catch {
     return { state: STATE.off, title: "" }; // missing or half-written file: neutral, retry next poll
   }
@@ -47,7 +51,9 @@ function refresh(force = false) {
   const { state, title } = readStanzaState();
   for (const [context, last] of visible) {
     if (force || last.state !== state) {
-      log(`key -> ${Object.keys(STATE)[state]} ${title}`);
+      // The overtime pulse flips the state every second; don't log each flip.
+      const pulseFlip = [state, last.state].every((s) => s === STATE.sitting || s === STATE.overtime);
+      if (!pulseFlip) log(`key -> ${Object.keys(STATE)[state]} ${title}`);
       send({ event: "setState", context, payload: { state } });
     }
     if (force || last.title !== title) send({ event: "setTitle", context, payload: { title } });

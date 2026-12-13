@@ -17,6 +17,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyEventHandler: EventHandlerRef?
     private var modeChangeSaver: AnyCancellable?
+    private lazy var breakAlert = BreakAlertController(engine: engine)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hide from Dock
@@ -33,6 +34,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         engine.onCycleComplete = { [weak self] in
             guard let self else { return }
             NotificationManager.shared.notifyPhaseDue(phase: self.engine.state)
+            self.breakAlert.show()  // shows only in sitting overtime
         }
         // The phase may have run out while the app was closed (restore lands
         // in overtime without passing 0 on a tick) — remind once on launch.
@@ -260,11 +262,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         button.image = image
 
-        // 3. Countdown title (unchanged styling).
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .regular),
+        // 3. Countdown title. Sitting overtime turns amber and bolder, so a
+        // missed alert still shows at a glance that it is time to stand.
+        let sitOvertime = engine.isRunning && engine.state == .sitting && engine.isOvertime
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: sitOvertime ? .semibold : .regular),
             .baselineOffset: -0.5
         ]
+        if sitOvertime {
+            attributes[.foregroundColor] = NSColor.systemOrange
+        }
         button.attributedTitle = NSAttributedString(string: engine.formattedTime, attributes: attributes)
     }
 

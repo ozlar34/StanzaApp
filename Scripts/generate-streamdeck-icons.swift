@@ -79,6 +79,9 @@ let keys: [(Glyph, CGColor, CGColor, String)] = [
     (.standing, CGColor(red: 0.26, green: 0.15, blue: 0.05, alpha: 1), white, "standing"),
     (.paused,   CGColor(gray: 0.12, alpha: 1), CGColor(gray: 1, alpha: 0.75), "paused"),
     (.off,      CGColor(gray: 0.05, alpha: 1), CGColor(gray: 1, alpha: 0.35), "off"),
+    // Sitting overtime: bright amber standing figure — "stand up now". The
+    // plugin alternates it with the sitting image so the key pulses.
+    (.standing, CGColor(red: 0.95, green: 0.55, blue: 0.10, alpha: 1), CGColor(gray: 0, alpha: 1), "overtime"),
 ]
 for (glyph, bg, ink, name) in keys {
     try render(glyph, size: 72, bg: bg, ink: ink, name: name)

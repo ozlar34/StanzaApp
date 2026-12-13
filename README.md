@@ -43,7 +43,7 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 - **Start:** Begin the 25-minute sitting phase
 - **Pause:** Freeze the current countdown
 - **Switch Now:** Manually advance to the next cycle
-- **Adjust time:** Four buttons (−5, −1, +1, +5 minutes) nudge the current cycle's remaining time without advancing phases. Subtract is clamped at 1 second; add has no upper limit. Adjustments persist across app restart.
+- **Adjust time:** Click the countdown in the popover and type a new time. The change persists across app restart.
 - **Quit:** Close the app (state is saved)
 
 ## Stream Deck Key (optional)
@@ -56,6 +56,7 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 | Standing figure (amber) | Standing, timer running |
 | Pause bars (grey) | Timer paused |
 | Dim circle | Stanza not running (no fresh `state.json`) — press to launch it |
+| Flashing amber / sitting | Sitting time is up (overtime) — stand, then press to switch |
 
 How it works:
 - The plugin reads `state.json` every second. Stanza writes it every 10 seconds, on every mode change, and when you reset or type a new time. A file older than 30 seconds means Stanza is not running.
@@ -81,6 +82,8 @@ The split follows the research on breaking up sitting: frequent short breaks wit
 
 When a phase ends:
 - A notification and the alarm sound fire
+- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **+5 min** gives 5 more minutes of sitting, **×** hides the card while overtime keeps counting. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. It closes by itself when you switch any other way
+- Sitting overtime turns the menu bar time amber; after 10 minutes of sitting overtime the alert (sound, notification, card) fires one more time
 - The phase does **not** switch on its own. The timer counts on as overtime (`+01:23`), so only time you really stood counts as standing
 - Confirm the switch by clicking the "Time to stand up!" notification, the switch button in the popover, or the hotkey / Stream Deck key (during overtime a press means "switch"; otherwise it pauses or resumes)
 - The up phase can run past 5 minutes, e.g. through a short meeting; switch back when you sit
