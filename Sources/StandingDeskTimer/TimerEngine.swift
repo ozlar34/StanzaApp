@@ -25,6 +25,11 @@ class TimerEngine: ObservableObject {
     @Published private(set) var todaySittingSeconds: Int = 0
     @Published private(set) var todayStandingSeconds: Int = 0
 
+    /// Seconds sat since the last time the user stood (or was away 5+ min).
+    /// Unlike `currentSeconds`, a snooze does not reset it, so the stand card
+    /// can say "Sitting 40 min straight" after a snooze chain.
+    @Published private(set) var sittingStreakSeconds: Int = 0
+
     var onCycleComplete: (() -> Void)?
 
     private var timer: Timer?
@@ -130,6 +135,7 @@ class TimerEngine: ObservableObject {
     private func beginFreshSittingCycle() {
         previousState = .sitting
         currentSeconds = TimerEngine.sittingDuration
+        sittingStreakSeconds = 0  // being away counted as a break
     }
 
     /// Hotkey / Stream Deck key. During overtime the press means "I switched"
@@ -218,7 +224,9 @@ class TimerEngine: ObservableObject {
         // overtime. The switch waits for the user to confirm it, so standing
         // time is only counted once they actually stand.
         switch state {
-        case .sitting: todaySittingSeconds += 1
+        case .sitting:
+            todaySittingSeconds += 1
+            sittingStreakSeconds += 1
         case .standing: todayStandingSeconds += 1
         case .paused: break
         }
@@ -236,6 +244,7 @@ class TimerEngine: ObservableObject {
         let next: TimerState = (activeMode == .standing) ? .sitting : .standing
         currentSeconds = (next == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
         previousState = next
+        if next == .standing { sittingStreakSeconds = 0 }
         if state != .paused {
             state = next
         }
@@ -283,9 +292,10 @@ class TimerEngine: ObservableObject {
         let savedAt: Date
         let wasPaused: Bool?           // optional for backward compat with pre-kgx state.json
         let systemPausedAt: Date?      // set only for a lock/sleep pause; optional for old files
+        let sittingStreakSeconds: Int? // optional for old files
 
         enum CodingKeys: String, CodingKey {
-            case state, currentSeconds, isRunning, savedAt, wasPaused, systemPausedAt
+            case state, currentSeconds, isRunning, savedAt, wasPaused, systemPausedAt, sittingStreakSeconds
         }
     }
 
@@ -303,7 +313,8 @@ class TimerEngine: ObservableObject {
             isRunning: isRunning,
             savedAt: Date(),
             wasPaused: state == .paused,
-            systemPausedAt: systemPausedAt
+            systemPausedAt: systemPausedAt,
+            sittingStreakSeconds: sittingStreakSeconds
         )
         if let data = try? JSONEncoder().encode(ps) {
             // Atomic, so the Stream Deck plugin never reads a half-written file.
@@ -333,6 +344,9 @@ class TimerEngine: ObservableObject {
         previousState = restoredState
         currentSeconds = adjustedSeconds
         isRunning = false
+        // A sitting streak keeps growing while the app was closed and running.
+        let closedSitting = ps.isRunning && restoredState == .sitting ? max(0, elapsed) : 0
+        sittingStreakSeconds = (ps.sittingStreakSeconds ?? 0) + closedSitting
 
         // A manual pause survives a relaunch. Anything else — it was running,
         // or the system paused it for lock/sleep — runs again, so the app is
