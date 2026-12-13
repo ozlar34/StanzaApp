@@ -7,57 +7,55 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 
+const { keySvg } = require("./key-art.js");
+
 const STATE_FILE = path.join(os.homedir(), "Library/Application Support/StandingDeskTimer/state.json");
 const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
-const POLL_MS = 1000; // also the countdown tick; the file is ~100 bytes
+// 4 Hz so the sitting-overtime glow can breathe; the file is ~100 bytes and
+// an image is sent only when it changed (once a second outside that glow).
+const POLL_MS = 250;
+const PULSE_PERIOD_MS = 1600;
 // Stanza rewrites state.json every 10 s while running; older than this = not running.
 const STALE_AFTER_S = 30;
 // Swift's JSONEncoder writes Date as seconds since 2001-01-01, not since 1970.
 const APPLE_EPOCH_OFFSET_S = 978307200;
-const STATE = { sitting: 0, standing: 1, paused: 2, off: 3, overtime: 4 }; // indexes into manifest States
+// Phase lengths, mirrored from TimerEngine.sittingDuration / standingDuration.
+const TOTAL_S = { sitting: 1500, standing: 300 };
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
-const visible = new Map(); // key context -> last { state, title } sent
+const visible = new Map(); // key context -> last { mode, image } sent
 
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 const log = (message) => send({ event: "logMessage", payload: { message: `[stanza] ${message}` } });
 
-// Negative = overtime (the phase ran out, the user has not switched yet): "+MM:SS".
-const mmss = (sec) => {
-  const t = Math.abs(sec);
-  return `${sec < 0 ? "+" : ""}${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
-};
-
-/** Returns { state, title } for the key. Time left is derived from the last save, not re-read from Stanza. */
+/** Returns what to draw. Time left is derived from the last save, not re-read from Stanza. */
 function readStanzaState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
     const ageS = Date.now() / 1000 - (s.savedAt + APPLE_EPOCH_OFFSET_S);
-    if (!(ageS < STALE_AFTER_S)) return { state: STATE.off, title: "" };
-    if (s.wasPaused || !s.isRunning) return { state: STATE.paused, title: mmss(s.currentSeconds) };
-    const left = s.currentSeconds - Math.floor(ageS);
-    if (s.state === "standing") return { state: STATE.standing, title: mmss(left) };
-    // Sitting overtime: alternate the bright "stand up" image with the sitting
-    // one each second, so the key pulses until you press it (= switch).
-    const pulse = left <= 0 && Math.floor(Date.now() / 1000) % 2 === 0;
-    return { state: pulse ? STATE.overtime : STATE.sitting, title: mmss(left) };
+    if (!(ageS < STALE_AFTER_S)) return { mode: "off" };
+    const total = TOTAL_S[s.state] ?? TOTAL_S.sitting;
+    if (s.wasPaused || !s.isRunning) return { mode: "paused", secondsLeft: s.currentSeconds, total };
+    const secondsLeft = s.currentSeconds - Math.floor(ageS);
+    const mode = s.state === "standing" ? "standing" : "sitting";
+    // Sitting overtime: the key glows until you press it (= switch).
+    const pulse = mode === "sitting" && secondsLeft <= 0
+      ? 0.5 - 0.5 * Math.cos((2 * Math.PI * (Date.now() % PULSE_PERIOD_MS)) / PULSE_PERIOD_MS)
+      : 0;
+    return { mode, secondsLeft, total, pulse: Math.round(pulse * 8) / 8 };
   } catch {
-    return { state: STATE.off, title: "" }; // missing or half-written file: neutral, retry next poll
+    return { mode: "off" }; // missing or half-written file: neutral, retry next poll
   }
 }
 
 function refresh(force = false) {
-  const { state, title } = readStanzaState();
+  const view = readStanzaState();
+  const image = `data:image/svg+xml;base64,${Buffer.from(keySvg(view)).toString("base64")}`;
   for (const [context, last] of visible) {
-    if (force || last.state !== state) {
-      // The overtime pulse flips the state every second; don't log each flip.
-      const pulseFlip = [state, last.state].every((s) => s === STATE.sitting || s === STATE.overtime);
-      if (!pulseFlip) log(`key -> ${Object.keys(STATE)[state]} ${title}`);
-      send({ event: "setState", context, payload: { state } });
-    }
-    if (force || last.title !== title) send({ event: "setTitle", context, payload: { title } });
-    visible.set(context, { state, title });
+    if (force || last.mode !== view.mode) log(`key -> ${view.mode}`);
+    if (force || last.image !== image) send({ event: "setImage", context, payload: { image } });
+    visible.set(context, { mode: view.mode, image });
   }
 }
 
@@ -66,7 +64,7 @@ function onKeyDown(context) {
     if (err) { log(`key action failed: ${err.message}`); send({ event: "showAlert", context }); }
     setTimeout(refresh, 400); // Stanza saves on mode change; show it right away
   };
-  if (readStanzaState().state === STATE.off) {
+  if (readStanzaState().mode === "off") {
     execFile("open", ["-b", STANZA_BUNDLE_ID], done); // not running: launch it
   } else {
     // Distributed notification that Stanza observes; same as its pause/resume hotkey.
@@ -82,7 +80,15 @@ ws.onopen = () => {
 };
 ws.onmessage = ({ data }) => {
   const { event, context } = JSON.parse(data);
-  if (event === "willAppear") { visible.set(context, {}); refresh(true); }
+  if (event === "willAppear") {
+    visible.set(context, {});
+    // Keys placed with the old 5-state manifest can be saved on a state that no
+    // longer exists, which hides setImage; there is one state now.
+    send({ event: "setState", context, payload: { state: 0 } });
+    // The digits are part of the image now; clear any title Stream Deck would draw on top.
+    send({ event: "setTitle", context, payload: { title: "" } });
+    refresh(true);
+  }
   else if (event === "willDisappear") visible.delete(context);
   else if (event === "keyDown") onKeyDown(context);
 };

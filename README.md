@@ -48,18 +48,19 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 
 ## Stream Deck Key (optional)
 
-`streamdeck-plugin/com.oguz.stanza.sdPlugin` is a small Stream Deck plugin. Its key shows Stanza's live mode with the time left (`MM:SS`) and toggles pause/resume when pressed.
+`streamdeck-plugin/com.oguz.stanza.sdPlugin` is a small Stream Deck plugin. Its key shows Stanza's live mode, a ring with the share of the phase left, and the time left (`MM:SS`). A press toggles pause/resume.
 
-| Key image | Meaning |
-|-----------|---------|
-| Seated figure (indigo) | Sitting, timer running |
-| Standing figure (amber) | Standing, timer running |
-| Pause bars (grey) | Timer paused |
-| Dim circle | Stanza not running (no fresh `state.json`) — press to launch it |
-| Flashing amber / sitting | Sitting time is up (overtime) — stand, then press to switch |
+| Key | Meaning |
+|-----|---------|
+| Armchair, indigo ring | Sitting, timer running; the ring empties as the phase runs |
+| Standing figure, amber ring | Up, timer running |
+| Pause bars, grey ring, dimmed digits | Timer paused |
+| Power symbol, no ring | Stanza not running (no fresh `state.json`) — press to launch it |
+| Standing figure, full amber ring, glowing, `+MM:SS` | Sitting time is up (overtime) — stand, then press to switch |
+| Standing figure, full amber ring, `+MM:SS` | Up phase running long (allowed; no glow) |
 
 How it works:
-- The plugin reads `state.json` every second. Stanza writes it every 10 seconds, on every mode change, and when you reset or type a new time. A file older than 30 seconds means Stanza is not running.
+- The plugin reads `state.json` 4 times a second (so the overtime glow can pulse) and draws the key as an SVG image (`key-art.js`), sent with `setImage`; an image is sent only when it changed. Stanza writes it every 10 seconds, on every mode change, and when you reset or type a new time. A file older than 30 seconds means Stanza is not running.
 - The countdown is derived from the last save (`currentSeconds` minus the seconds since `savedAt`), so Stanza does not need to write the file every second.
 - A key press posts the distributed notification `com.oguz.stanza.toggle`. Stanza observes it and pauses or resumes, like the global hotkey. This needs no Accessibility permission.
 - Plain Node.js (Stream Deck's bundled runtime), no npm dependencies, no build step.
@@ -69,7 +70,7 @@ Install (Stream Deck 6.5+):
 ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
   ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
 ```
-Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regenerate the key images with `swift Scripts/generate-streamdeck-icons.swift`.
+Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regenerate the static images (shown until the plugin connects) with `node Scripts/generate-streamdeck-icons.js`. Icons: [Lucide](https://lucide.dev) (ISC).
 
 ## Timer Cycles
 

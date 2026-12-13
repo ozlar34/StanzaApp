@@ -25,40 +25,14 @@
     {
       "UUID": "com.oguz.stanza.status",
       "Name": "Sit/Stand Status",
-      "Tooltip": "Live Stanza mode. Press to pause or resume; in overtime, press to switch.",
+      "Tooltip": "Live Stanza mode with a time-left ring. Press to pause or resume; in overtime, press to switch.",
       "Icon": "imgs/action",
-      "DisableAutomaticStates": true,
       "SupportedInMultiActions": false,
       "States": [
         {
-          "Name": "Sitting",
-          "Image": "imgs/sitting",
-          "TitleAlignment": "bottom",
-          "FontSize": 16
-        },
-        {
-          "Name": "Standing",
-          "Image": "imgs/standing",
-          "TitleAlignment": "bottom",
-          "FontSize": 16
-        },
-        {
-          "Name": "Paused",
-          "Image": "imgs/paused",
-          "TitleAlignment": "bottom",
-          "FontSize": 16
-        },
-        {
-          "Name": "Off",
-          "Image": "imgs/off",
-          "TitleAlignment": "bottom",
-          "FontSize": 16
-        },
-        {
-          "Name": "Overtime",
-          "Image": "imgs/overtime",
-          "TitleAlignment": "bottom",
-          "FontSize": 16
+          "Name": "Status",
+          "Image": "imgs/key",
+          "ShowTitle": false
         }
       ]
     }
