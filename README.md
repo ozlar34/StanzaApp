@@ -53,7 +53,7 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 | Key | Meaning |
 |-----|---------|
 | Armchair, indigo ring | Sitting, timer running; the ring empties as the phase runs |
-| Standing figure, amber ring | Up, timer running |
+| Standing figure, amber ring | Up, timer running — press when you sit down to switch |
 | Pause bars, grey ring, dimmed digits | Timer paused |
 | Power symbol, no ring | Stanza not running (no fresh `state.json`) — press to launch it |
 | Standing figure, full amber ring, glowing, `+MM:SS` | Sitting time is up (overtime) — stand, then press to switch |
@@ -62,7 +62,7 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 How it works:
 - The plugin reads `state.json` 4 times a second (so the overtime glow can pulse) and draws the key as an SVG image (`key-art.js`), sent with `setImage`; an image is sent only when it changed. Stanza writes it every 10 seconds, on every mode change, and when you reset or type a new time. A file older than 30 seconds means Stanza is not running.
 - The countdown is derived from the last save (`currentSeconds` minus the seconds since `savedAt`), so Stanza does not need to write the file every second.
-- A key press posts the distributed notification `com.oguz.stanza.toggle`. Stanza observes it and pauses or resumes, like the global hotkey. This needs no Accessibility permission.
+- A key press posts the distributed notification `com.oguz.stanza.toggle`. Stanza observes it and does what the global hotkey does (switch in sitting overtime and in the up phase, otherwise pause or resume). This needs no Accessibility permission.
 - Plain Node.js (Stream Deck's bundled runtime), no npm dependencies, no build step.
 
 Install (Stream Deck 6.5+):
@@ -82,11 +82,12 @@ Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regen
 The split follows the research on breaking up sitting: frequent short breaks with light movement beat long static standing.
 
 When a phase ends:
-- A notification and the alarm sound fire
-- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **Snooze** opens 5 / 10 / 15 min choices for more sitting, **×** hides the card while overtime keeps counting. The card also shows how long you are past your break, how long you have sat in a row (snoozes included), and today's up-vs-sitting balance. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. Behind it, every screen dims (40%, deepening to 60% over 10 minutes of overtime); the dim layer lets clicks and typing pass through to your apps. It closes by itself when you switch any other way
+- Sitting: a notification and the alarm sound fire. Up: one soft chime, no notification
+- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **Snooze** opens 5 / 10 / 15 min choices for more sitting, **×** hides the card while overtime keeps counting. The card also shows how long you are past your break, how long you have sat in a row (snoozes included), and today's up-vs-sitting balance. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. Behind it, every screen dims (40%, deepening to 60% over 10 minutes of overtime); the dim layer lets clicks and typing pass through to your apps. It closes by itself when you snooze or pause
+- After **I'm up** the card turns into an "I'm back" card in place, and the screens stay dimmed (flat 38%) so you can walk away: the ring counts down the up time, and at 0:00 the card turns indigo with **I'm back, going to work** as the main button. **Hide** or **×** removes card and dim until the next phase. The card follows the timer state, so after a short screen sleep or lock it comes back
 - Sitting overtime turns the menu bar time amber; after 10 minutes of sitting overtime the alert (sound, notification, card) fires one more time
 - The phase does **not** switch on its own. The timer counts on as overtime (`+01:23`), so only time you really stood counts as standing
-- Confirm the switch by clicking the "Time to stand up!" notification, the switch button in the popover, or the hotkey / Stream Deck key (during overtime a press means "switch"; otherwise it pauses or resumes)
+- Confirm the switch by clicking the "Time to stand up!" notification, the switch button in the popover, or the hotkey / Stream Deck key (during sitting overtime and the whole up phase a press means "switch"; otherwise it pauses or resumes)
 - The up phase can run past 5 minutes, e.g. through a short meeting; switch back when you sit
 
 ## State Persistence
