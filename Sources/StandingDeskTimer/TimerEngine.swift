@@ -138,11 +138,12 @@ class TimerEngine: ObservableObject {
         sittingStreakSeconds = 0  // being away counted as a break
     }
 
-    /// Hotkey / Stream Deck key. During overtime the press means "I switched"
-    /// (stood up, or sat down); otherwise it pauses or resumes. The popover's
-    /// pause button calls `toggleRunning()` and always pauses.
+    /// Hotkey / Stream Deck key. During sitting overtime the press means "I
+    /// stood up"; during the whole up phase it means "I'm back" (sit down),
+    /// also before 0:00. Otherwise it pauses or resumes. The popover's pause
+    /// button calls `toggleRunning()` and always pauses.
     func keyPress() {
-        if isRunning && isOvertime {
+        if isRunning && (isOvertime || state == .standing) {
             switchNow()
         } else {
             toggleRunning()

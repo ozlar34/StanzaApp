@@ -57,10 +57,9 @@ class NotificationManager: NSObject, NSSoundDelegate {
                 category: NotificationManager.standDueCategory
             )
         case .standing:
-            sendAlert(
-                title: "\(TimerEngine.standingDuration / 60) minutes up — nice.",
-                body: "Sit down when you're ready, then switch in the menu or press the hotkey."
-            )
+            // Staying up longer is fine, so no alarm and no banner: the
+            // "I'm back" card turns indigo, and one soft chime says so.
+            NSSound(named: "Glass")?.play()
         case .paused:
             break
         }
