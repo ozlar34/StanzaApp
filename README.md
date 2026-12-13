@@ -99,6 +99,8 @@ Timer state is saved to:
 
 When you reopen the app, it resumes from the saved state and keeps running, unless you paused it yourself. It pauses when the screen locks or the Mac sleeps and resumes on unlock; after 5+ minutes away it starts a fresh sitting phase.
 
+**Away without locking** (e.g. breakfast): after 5 minutes with no keyboard or mouse input, Stanza pauses and takes those 5 minutes back from today's totals. Your first input after that starts a fresh sitting phase. While a video plays (any app that keeps the display awake: Safari, Chrome, QuickTime, IINA), the idle check is skipped, so watching hands-off does not count as away. It reads the idle time and the display-sleep flag (`PreventUserIdleDisplaySleep`) from macOS, so it needs no extra permission.
+
 ## Known Limitations
 
 - Requires macOS 13+

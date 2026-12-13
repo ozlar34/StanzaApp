@@ -123,6 +123,29 @@ class TimerEngine: ObservableObject {
         saveState()
     }
 
+    /// No keyboard/mouse input for `idleSeconds` → the user left the desk
+    /// without locking (e.g. breakfast). Pause as if they locked the screen
+    /// when they left: the idle time is taken back from today's totals, and
+    /// `systemPausedAt` is backdated so `systemResume()` sees the real absence.
+    func idlePause(idleSeconds: Int) {
+        guard isRunning else { return }
+        let mode = state
+        pause()
+        switch mode {
+        case .sitting:
+            todaySittingSeconds = max(0, todaySittingSeconds - idleSeconds)
+            sittingStreakSeconds = max(0, sittingStreakSeconds - idleSeconds)
+        case .standing:
+            todayStandingSeconds = max(0, todayStandingSeconds - idleSeconds)
+        case .paused: break
+        }
+        systemPausedAt = Date().addingTimeInterval(-TimeInterval(idleSeconds))
+        saveState()
+    }
+
+    /// Paused by lock, sleep or idle — not by the user.
+    var isSystemPaused: Bool { state == .paused && systemPausedAt != nil }
+
     /// Resume after unlock/wake — only if the system (not the user) paused.
     func systemResume() {
         guard state == .paused, let pausedAt = systemPausedAt else { return }

@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import IOKit.pwr_mgt
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -53,6 +54,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let tt = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             // Roll over totals if midnight passed, even while paused.
             self?.engine.rolloverTodayIfNeeded()
+            self?.checkAway()
             self?.updateStatusBarTitle()
         }
         RunLoop.main.add(tt, forMode: .common)
@@ -153,6 +155,49 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             guard let self, !Self.isSessionLocked() else { return }
             self.engine.systemResume()
         }
+    }
+
+    /// No input this long → away from the desk (screen still unlocked).
+    static let awayAfterIdle: TimeInterval = 300
+
+    /// Away detection without a screen lock. Runs every second.
+    /// - Running, no keyboard/mouse input for 5 min, no video playing → pause.
+    /// - Paused by the system and input is back (screen unlocked) → resume;
+    ///   `systemResume` starts a fresh sit cycle after 5+ min away.
+    /// Only a pause this check made is undone by input: lock and sleep pauses
+    /// resume through unlock/wake, after the lock screen had time to appear.
+    private var pausedForIdle = false
+
+    private func checkAway() {
+        let idle = Self.secondsSinceLastInput()
+        if engine.isRunning {
+            pausedForIdle = false
+            guard idle >= Self.awayAfterIdle, !Self.isVideoPlaying() else { return }
+            engine.idlePause(idleSeconds: Int(idle))
+            pausedForIdle = true
+        } else if pausedForIdle, engine.isSystemPaused, idle < 2, !Self.isSessionLocked() {
+            pausedForIdle = false
+            engine.systemResume()
+        }
+    }
+
+    /// Seconds since the last keyboard, mouse or trackpad event. Needs no
+    /// Accessibility permission (it reads a counter, not the events).
+    private static func secondsSinceLastInput() -> TimeInterval {
+        let anyInput = CGEventType(rawValue: ~0)!  // kCGAnyInputEventType
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+    }
+
+    /// True while an app keeps the display awake — video players (Safari,
+    /// Chrome, QuickTime, IINA) do this only during playback. Watching a
+    /// video with hands off the keyboard must not count as away.
+    /// Only the display flag counts: system-sleep assertions (caffeinate,
+    /// powerd) are on most of the time and say nothing about video.
+    private static func isVideoPlaying() -> Bool {
+        var status: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess,
+              let dict = status?.takeRetainedValue() as? [String: Int] else { return false }
+        return (dict["PreventUserIdleDisplaySleep"] ?? 0) > 0
     }
 
     private static func isSessionLocked() -> Bool {
