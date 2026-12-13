@@ -83,7 +83,7 @@ The split follows the research on breaking up sitting: frequent short breaks wit
 
 When a phase ends:
 - A notification and the alarm sound fire
-- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **+5 min** gives 5 more minutes of sitting, **×** hides the card while overtime keeps counting. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. It closes by itself when you switch any other way
+- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **+5 min** gives 5 more minutes of sitting, **×** hides the card while overtime keeps counting. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. Behind it, every screen dims (40%, deepening to 60% over 10 minutes of overtime); the dim layer lets clicks and typing pass through to your apps. It closes by itself when you switch any other way
 - Sitting overtime turns the menu bar time amber; after 10 minutes of sitting overtime the alert (sound, notification, card) fires one more time
 - The phase does **not** switch on its own. The timer counts on as overtime (`+01:23`), so only time you really stood counts as standing
 - Confirm the switch by clicking the "Time to stand up!" notification, the switch button in the popover, or the hotkey / Stream Deck key (during overtime a press means "switch"; otherwise it pauses or resumes)
