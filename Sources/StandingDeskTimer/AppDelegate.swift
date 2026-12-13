@@ -34,8 +34,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         engine.onCycleComplete = { [weak self] in
             guard let self else { return }
             NotificationManager.shared.notifyPhaseDue(phase: self.engine.state)
-            self.breakAlert.show()  // shows only in sitting overtime
+            // Sitting 0:00 or the 10-min reminder. The up-phase card needs
+            // no call: the controller follows the timer state on its own.
+            if self.engine.state == .sitting { self.breakAlert.remind() }
         }
+        _ = breakAlert  // starts watching now, so a restored up phase shows its card
+
         // The phase may have run out while the app was closed (restore lands
         // in overtime without passing 0 on a tick) — remind once on launch.
         if engine.isRunning && engine.isOvertime {
