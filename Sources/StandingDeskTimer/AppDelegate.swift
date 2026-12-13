@@ -161,19 +161,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     static let awayAfterIdle: TimeInterval = 300
 
     /// Away detection without a screen lock. Runs every second.
-    /// - Running, no keyboard/mouse input for 5 min, no video playing → pause.
+    /// - Sitting, no keyboard/mouse input for 5 min, no video playing → pause.
     /// - Paused by the system and input is back (screen unlocked) → resume;
     ///   `systemResume` starts a fresh sit cycle after 5+ min away.
     /// Only a pause this check made is undone by input: lock and sleep pauses
     /// resume through unlock/wake, after the lock screen had time to appear.
     private var pausedForIdle = false
+    private var lastVideoAt = Date.distantPast
 
     private func checkAway() {
+        let now = Date()
+        if Self.isVideoPlaying() { lastVideoAt = now }
         let idle = Self.secondsSinceLastInput()
         if engine.isRunning {
             pausedForIdle = false
-            guard idle >= Self.awayAfterIdle, !Self.isVideoPlaying() else { return }
-            engine.idlePause(idleSeconds: Int(idle))
+            // Sitting only: in the up phase, being away from the keyboard is
+            // the point. Away time counts only from the later of: the clock's
+            // start (a Stream Deck resume or a relaunch is not keyboard input)
+            // and the end of the last video. Earlier time was never credited.
+            guard engine.state == .sitting, let started = engine.clockStartedAt else { return }
+            let away = min(idle, now.timeIntervalSince(started), now.timeIntervalSince(lastVideoAt))
+            guard away >= Self.awayAfterIdle else { return }
+            engine.idlePause(idleSeconds: Int(away))
             pausedForIdle = true
         } else if pausedForIdle, engine.isSystemPaused, idle < 2, !Self.isSessionLocked() {
             pausedForIdle = false

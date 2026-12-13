@@ -143,6 +143,10 @@ class TimerEngine: ObservableObject {
         saveState()
     }
 
+    /// When the clock last started (start, resume, phase switch). Idle time
+    /// before this was never credited, so away detection must not count it.
+    private(set) var clockStartedAt: Date?
+
     /// Paused by lock, sleep or idle — not by the user.
     var isSystemPaused: Bool { state == .paused && systemPausedAt != nil }
 
@@ -230,6 +234,7 @@ class TimerEngine: ObservableObject {
     // MARK: - Internal
 
     private func startTimer() {
+        clockStartedAt = Date()
         let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
