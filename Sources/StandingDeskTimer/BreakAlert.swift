@@ -16,6 +16,7 @@ final class BreakAlertController {
     /// late fade-out never hides a card that was shown again meanwhile.
     private var isShown = false
     private var isEntering = false
+    private var showCount = 0
 
     static let snoozeSeconds = 300
     static let cardSize = NSSize(width: 360, height: 200)
@@ -87,6 +88,8 @@ final class BreakAlertController {
         panel.orderFrontRegardless()
 
         isEntering = true
+        showCount += 1
+        let thisShow = showCount
         let dim = dimLevel
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = Self.enterDuration
@@ -94,12 +97,17 @@ final class BreakAlertController {
             panel.animator().alphaValue = 1
             backdrops.forEach { $0.animator().alphaValue = dim }
         }, completionHandler: { [weak self] in
-            self?.isEntering = false
-            self?.panel?.invalidateShadow()  // the shadow was taken at 96% scale
+            // A quick close + re-show starts a new enter; only its own end counts.
+            guard let self, self.showCount == thisShow else { return }
+            self.isEntering = false
+            self.panel?.invalidateShadow()  // the shadow was taken at 96% scale
         })
         if !reduceMotion {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                motion.settled = true
+            // Next turn, so SwiftUI first draws the 96% state it springs from.
+            DispatchQueue.main.async { [motion] in
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                    motion.settled = true
+                }
             }
         }
     }
