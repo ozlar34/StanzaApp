@@ -38,11 +38,7 @@ struct MenuView: View {
                 .fill(Color.primary.opacity(0.08))
                 .frame(height: 1)
                 .padding(.vertical, 16)
-            VStack(alignment: .leading, spacing: 8) {
-                StanzaScore(sits: engine.todaySits, size: 18)
-                StanzaStrip(sits: engine.todaySits, current: engine.sittingStreakSeconds)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            StanzaStrip(sits: engine.todaySits)
         }
         .padding(16)
         .frame(width: 240)
@@ -81,8 +77,8 @@ struct MenuView: View {
                     .fill(stateDot)
                     .frame(width: 8, height: 8)
                 Text(stateTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(stateInk)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
             }
             .animation(.easeInOut(duration: 0.4), value: stateTitle)
             Spacer()
@@ -157,7 +153,7 @@ struct MenuView: View {
     /// names where it takes you.
     @ViewBuilder private var controls: some View {
         if engine.state == .paused {
-            mainButton(icon: "play.fill", title: "Resume", fill: Self.sitColor, ink: .white) {
+            mainButton(icon: "play.fill", title: "Resume", color: Self.sitColor, ink: Self.sitInk, loud: false) {
                 engine.toggleRunning()
             }
         } else {
@@ -174,12 +170,13 @@ struct MenuView: View {
                 .help("Pause")
 
                 if engine.activeMode == .standing {
-                    mainButton(icon: nil, title: "Back to desk", fill: Self.sitColor, ink: .white) {
+                    mainButton(icon: nil, title: "Back to desk", color: Self.sitColor, ink: Self.sitInk,
+                               loud: engine.breakCredited) {
                         engine.switchNow()
                     }
                 } else {
-                    mainButton(icon: nil, title: "Move now", fill: Self.moveColor, ink: Self.moveButtonInk,
-                               glow: engine.isOvertime) {
+                    mainButton(icon: nil, title: "Move now", color: Self.moveColor, ink: Self.moveInk,
+                               loud: engine.isOvertime) {
                         engine.switchNow()
                     }
                 }
@@ -187,20 +184,23 @@ struct MenuView: View {
         }
     }
 
-    private func mainButton(icon: String?, title: String, fill: Color, ink: Color,
-                            glow: Bool = false, action: @escaping () -> Void) -> some View {
+    /// Quiet (tinted) by default; solid only when it is the thing to do now:
+    /// Move now in overtime, Back to desk once the break counted.
+    private func mainButton(icon: String?, title: String, color: Color, ink: Color,
+                            loud: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let icon {
                     Image(systemName: icon).font(.system(size: 11, weight: .semibold))
                 }
-                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold))
             }
-            .foregroundColor(ink)
+            .foregroundColor(loud ? (color == Self.moveColor ? Self.moveButtonInk : .white) : ink)
             .frame(maxWidth: .infinity, minHeight: 36)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(fill))
-            .shadow(color: fill.opacity(glow ? 0.55 : 0), radius: 8)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(loud ? color : color.opacity(0.16)))
+            .animation(.easeInOut(duration: 0.3), value: loud)
         }
         .buttonStyle(.plain)
     }
@@ -297,22 +297,22 @@ struct MenuView: View {
 
     /// One short line: what the time means, or what keeps this sit clean.
     private var captionText: String {
-        if engine.state == .paused { return "Paused" }
+        if engine.state == .paused {
+            return engine.activeMode == .standing ? "Break paused" : "until you move"
+        }
         if engine.state == .standing {
             let left = max(0, TimerEngine.minMoveSeconds - engine.moveAwaySeconds)
-            return "Step away · counts in \(Self.clock(left))"
+            return "Break counts in \(Self.clock(left))"
         }
         let streak = engine.sittingStreakSeconds
         if !engine.isOvertime {
-            // A break that did not count carries the sit over into this phase.
-            let phaseSat = TimerEngine.sittingDuration - engine.currentSeconds
-            return streak > phaseSat + 60 ? "until you move · \(streak / 60) min sat" : "until you move"
+            return "until you move"
         }
         if streak <= TimerEngine.cleanSitLimit {
             let left = (TimerEngine.cleanSitLimit - streak) / 60 + 1
             return "Move within \(left) min to stay clean"
         }
-        return "Long sit. Move now."
+        return "Long sit"
     }
 
     private static func clock(_ seconds: Int) -> String {
@@ -331,14 +331,6 @@ struct MenuView: View {
         switch engine.state {
         case .sitting: return engine.isOvertime ? Self.moveColor : Self.sitColor
         case .standing: return Self.moveColor
-        case .paused: return .secondary
-        }
-    }
-
-    private var stateInk: Color {
-        switch engine.state {
-        case .sitting: return engine.isOvertime ? Self.moveInk : Self.sitInk
-        case .standing: return Self.moveInk
         case .paused: return .secondary
         }
     }

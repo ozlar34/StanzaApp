@@ -292,7 +292,6 @@ struct BreakAlertView: View {
     private var isBack: Bool { motion.mode == .standing }
     /// The move break counted: the card turns indigo.
     private var counted: Bool { isBack && engine.breakCredited }
-    private var accent: Color { counted ? Self.sittingColor : Self.standingColor }
     /// Seconds of stepping away still needed before the break counts.
     private var creditLeft: Int { max(0, TimerEngine.minMoveSeconds - engine.moveAwaySeconds) }
 
@@ -302,8 +301,8 @@ struct BreakAlertView: View {
     }
 
     private var subtitle: String {
-        if counted { return "Nice. Head back when you like." }
-        if isBack { return "Step away from the keyboard. Counts in \(Self.clock(creditLeft))." }
+        if counted { return "Head back when you like." }
+        if isBack { return "Step away from the keyboard." }
         // A snooze chain or a break that did not count keeps the sit going.
         let streak = engine.sittingStreakSeconds
         if streak <= TimerEngine.cleanSitLimit {
@@ -312,7 +311,7 @@ struct BreakAlertView: View {
         }
         let m = streak / 60
         let text = m < 60 ? "\(m) min" : (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min")
-        return "Sitting \(text) straight. Move now."
+        return "Sitting \(text) straight."
     }
 
     var body: some View {
@@ -321,36 +320,11 @@ struct BreakAlertView: View {
             .transition(.opacity)
             .frame(width: BreakAlertController.cardSize.width, height: BreakAlertController.cardSize.height)
             .background(
-                ZStack {
-                    VisualEffectBackground()
-                    // Soft light from behind the ring: amber, deepening with
-                    // sitting overtime; indigo once the break counts.
-                    RadialGradient(
-                        gradient: Gradient(stops: [
-                            .init(color: accent.opacity(washStrength), location: 0),
-                            .init(color: accent.opacity(0.04), location: 0.5),
-                            .init(color: .clear, location: 0.78),
-                        ]),
-                        center: UnitPoint(x: 0.14, y: 0.3),
-                        startRadius: 0,
-                        endRadius: 280
-                    )
-                    .animation(.easeInOut(duration: 0.4), value: counted)
-                }
+                VisualEffectBackground()
             )
             .clipShape(Self.shape)
-            // Lit from above: a brighter top edge reads as glass, not a flat panel.
-            .overlay(Self.shape.strokeBorder(
-                LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
-                               startPoint: .top, endPoint: .bottom),
-                lineWidth: 1))
+            .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             .scaleEffect(motion.scale)
-    }
-
-    private var washStrength: Double {
-        if counted { return 0.26 }
-        if isBack { return 0.16 }
-        return 0.16 + 0.12 * Self.overtimeProgress(engine)
     }
 
     private var content: some View {
@@ -371,9 +345,9 @@ struct BreakAlertView: View {
             }
             Group {
                 if isBack {
-                    BackRow(done: counted, glowing: motion.isShown, onHide: onHide, onBack: onSwitch)
+                    BackRow(done: counted, onHide: onHide, onBack: onSwitch)
                 } else {
-                    ActionRow(picking: $motion.pickingSnooze, glowing: motion.isShown,
+                    ActionRow(picking: $motion.pickingSnooze,
                               onUp: onSwitch, onSnooze: onSnooze)
                 }
             }
@@ -403,7 +377,6 @@ private struct PhaseRing: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Color.black.opacity(0.22))
             if isBack && !counted {
                 Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: Self.line)
                 Circle()
@@ -419,7 +392,6 @@ private struct PhaseRing: View {
             } else {
                 Circle()
                     .strokeBorder(color, lineWidth: Self.line)
-                    .shadow(color: color.opacity(0.35), radius: 8)
                 label
             }
         }
@@ -476,7 +448,6 @@ private struct QuietButton: View {
 /// clickable, so standing is always one click and snoozing takes two.
 private struct ActionRow: View {
     @Binding var picking: Bool
-    let glowing: Bool
     let onUp: () -> Void
     let onSnooze: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -515,20 +486,18 @@ private struct ActionRow: View {
             }
             .frame(width: picking ? 184 : 116)
 
-            GlowButton(title: "Move now", help: "Start the move break",
-                       fill: [Color(red: 1.0, green: 0.65, blue: 0.25), Color(red: 1.0, green: 0.57, blue: 0.14)],
-                       ink: Color(red: 0.08, green: 0.04, blue: 0.01),
-                       glow: BreakAlertView.standingColor, glowing: glowing, action: onUp)
+            MainButton(title: "Move now", help: "Start the move break",
+                       fill: BreakAlertView.standingColor,
+                       ink: Color(red: 0.12, green: 0.06, blue: 0.01), action: onUp)
         }
         .frame(height: 40)
     }
 }
 
 /// Hide | Back to desk. "Back to desk" stays quiet until the break counts,
-/// then becomes the glowing indigo main button.
+/// then becomes the solid indigo main button.
 private struct BackRow: View {
     let done: Bool
-    let glowing: Bool
     let onHide: () -> Void
     let onBack: () -> Void
 
@@ -538,10 +507,8 @@ private struct BackRow: View {
                         action: onHide)
                 .frame(width: 112)
             if done {
-                GlowButton(title: "Back to desk", help: "Switch to sitting",
-                           fill: [Color(red: 0.42, green: 0.57, blue: 1.0), Color(red: 0.33, green: 0.47, blue: 0.93)],
-                           ink: .white,
-                           glow: BreakAlertView.sittingColor, glowing: glowing, action: onBack)
+                MainButton(title: "Back to desk", help: "Switch to sitting",
+                           fill: BreakAlertView.sittingColor, ink: .white, action: onBack)
                     .transition(.opacity)
             } else {
                 QuietButton(title: "Back to desk", help: "Switch to sitting", action: onBack)
@@ -553,18 +520,13 @@ private struct BackRow: View {
     }
 }
 
-/// The card's one moving part: a filled button whose glow breathes slowly,
-/// only while the card is on screen.
-private struct GlowButton: View {
+/// The card's main button: one flat, solid fill.
+private struct MainButton: View {
     let title: String
     let help: String
-    let fill: [Color]
+    let fill: Color
     let ink: Color
-    let glow: Color
-    let glowing: Bool
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lit = false
 
     var body: some View {
         Button(action: action) {
@@ -572,25 +534,11 @@ private struct GlowButton: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(
-                    LinearGradient(colors: fill, startPoint: .top, endPoint: .bottom)))
-                .shadow(color: glow.opacity(lit ? 0.75 : 0.15), radius: lit ? 10 : 3)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(help)
-        .onAppear { setGlow(glowing) }
-        .onChange(of: glowing) { setGlow($0) }
-    }
-
-    private func setGlow(_ on: Bool) {
-        if on && !reduceMotion {
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { lit = true }
-        } else {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { lit = false }  // also stops the repeat
-        }
     }
 }
 

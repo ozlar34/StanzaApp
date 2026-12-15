@@ -418,7 +418,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     // to add a gap between the menu bar and the popover, or to horizontally
     // offset it. A panel gives us full control over positioning.
 
-    private static let menuContentSize = NSSize(width: 240, height: 300)
+    private static let menuContentSize = NSSize(width: 240, height: 256)
     /// Horizontal offset applied AFTER centering the panel under the status
     /// item button. Positive = right, negative = left.
     private static let menuOffsetX: CGFloat = 6
