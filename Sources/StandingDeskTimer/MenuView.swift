@@ -50,48 +50,22 @@ struct MenuView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
 
-            // Circular progress ring + countdown
-            ZStack {
-                // Track
-                Circle()
-                    .stroke(stateColor.opacity(0.08), lineWidth: 4)
-                    .frame(width: 120, height: 120)
+            // The goal first: today's clean sits, then the sit in progress.
+            VStack(alignment: .leading, spacing: 8) {
+                StanzaScore(sits: engine.todaySits)
+                StanzaStrip(sits: engine.todaySits, current: engine.sittingStreakSeconds)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 14)
 
-                // Progress
-                Circle()
-                    .trim(from: 0, to: progressFraction)
-                    .stroke(
-                        // Overtime: the ring is full; dim it so it reads as
-                        // "waiting for you", not as a loud solid circle.
-                        stateColor.opacity(engine.isOvertime ? 0.35 : 1.0),
-                        style: StrokeStyle(
-                            lineWidth: 4,
-                            lineCap: .round,
-                            dash: engine.state == .paused ? [2, 6] : []
-                        )
-                    )
-                    .frame(width: 120, height: 120)
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 1), value: progressFraction)
-
-                // Faint radial glow behind the time text
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [stateColor.opacity(0.15), .clear],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: 50
-                        )
-                    )
-                    .frame(width: 100, height: 100)
-
-                // Time (editable)
+            // Compact timer: the menu bar already shows it, so it stays small.
+            VStack(spacing: 2) {
                 if isEditingTime {
                     TextField("", text: $editBuffer)
                         .textFieldStyle(.plain)
                         .multilineTextAlignment(.center)
-                        .font(.system(size: 36, weight: .medium, design: .rounded))
+                        .font(.system(size: 30, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .foregroundColor(.primary)
                         .frame(width: 110)
@@ -102,38 +76,31 @@ struct MenuView: View {
                             if !focused && isEditingTime { cancelEdit() }
                         })
                 } else {
-                    // Overtime drops the "+" (it pushed the digits past the
-                    // ring) and says what to do in a caption instead.
-                    VStack(spacing: 2) {
-                        Text(ringTime)
-                            .font(.system(size: 36, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundColor(.primary)
-                            // Shrink rather than cross the ring on long overtime.
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                            .frame(maxWidth: 100)
-                        if engine.isOvertime {
-                            Text("TIME TO \(switchTargetLabel == "standing" ? "STAND" : "SIT")")
-                                .font(.system(size: 8, weight: .semibold))
-                                .tracking(1.5)
-                                .foregroundColor(stateColor)
-                        }
-                    }
-                    .opacity(engine.state == .paused ? pulseOpacity : 1.0)
-                    .contentShape(Rectangle())
-                    .onTapGesture { beginEdit() }
+                    Text(timeText)
+                        .font(.system(size: 30, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(engine.isOvertime && engine.state == .sitting ? .orange : .primary)
+                        .lineLimit(1)
+                        .opacity(engine.state == .paused ? pulseOpacity : 1.0)
+                        .contentShape(Rectangle())
+                        .onTapGesture { beginEdit() }
+                        .help("Click to type a new time")
                 }
+                Text(caption)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, 16)
-            .animation(.easeInOut(duration: 0.4), value: engine.state)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
 
-            // Controls
-            HStack(spacing: 12) {
+            // Controls: one labelled main action, two small helpers.
+            HStack(spacing: 8) {
                 Button(action: { engine.resetCurrent() }) {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 40, height: 32)
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 34, height: 32)
                         .contentShape(Rectangle())
                         .background(
                             RoundedRectangle(cornerRadius: 8)
@@ -141,11 +108,12 @@ struct MenuView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .help("Restart this phase's time")
 
                 Button(action: { engine.toggleRunning() }) {
                     Image(systemName: engine.isRunning ? "pause" : "play")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 40, height: 32)
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 34, height: 32)
                         .contentShape(Rectangle())
                         .background(
                             RoundedRectangle(cornerRadius: 8)
@@ -153,21 +121,27 @@ struct MenuView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .help(engine.isRunning ? "Pause" : "Resume")
 
                 Button(action: { engine.switchNow() }) {
-                    Image(systemName: switchTargetIcon)
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 40, height: 32)
-                        .contentShape(Rectangle())
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.primary.opacity(0.06))
-                        )
+                    HStack(spacing: 5) {
+                        Image(systemName: switchTargetIcon)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(switchTargetLabel)
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .contentShape(Rectangle())
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(engine.activeMode == .standing ? Self.sittingColor : Self.standingColor)
+                    )
                 }
                 .buttonStyle(.plain)
-                .help("Switch to \(switchTargetLabel)")
             }
-            .padding(.bottom, 20)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
 
             // Divider
             Rectangle()
@@ -177,7 +151,7 @@ struct MenuView: View {
 
             // Today's totals with SF Symbol icons
             HStack(spacing: 6) {
-                Image(systemName: "figure.stand")
+                Image(systemName: "figure.walk")
                     .font(.system(size: 10))
                 Text(formatMinutes(engine.todayStandingSeconds))
                     .font(.system(size: 10, weight: .regular))
@@ -206,7 +180,7 @@ struct MenuView: View {
             .padding(.top, 10)
             .padding(.bottom, 14)
         }
-        .frame(width: 200)
+        .frame(width: 240)
         .onAppear {
             if engine.state == .paused {
                 withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
@@ -303,39 +277,58 @@ struct MenuView: View {
 
     // MARK: - Helpers
 
-    /// Time inside the ring: no overtime "+" (the caption says it), and
-    /// H:MM:SS from one hour on, so "163:33" reads as "2:43:33".
-    private var ringTime: String {
+    /// MM:SS, H:MM:SS from one hour on, "+" in overtime.
+    private var timeText: String {
         let total = abs(engine.currentSeconds)
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s)
-                     : String(format: "%02d:%02d", m, s)
+        let t = h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+        return engine.currentSeconds < 0 ? "+" + t : t
+    }
+
+    /// What the time means, and what keeps this sit clean.
+    private var caption: String {
+        if engine.state == .paused { return "Paused" }
+        if engine.state == .standing {
+            if engine.breakCredited {
+                return engine.isOvertime ? "Break counted. Back when you like." : "Break counted. Keep moving."
+            }
+            let left = max(0, TimerEngine.minMoveSeconds - engine.moveAwaySeconds)
+            return "Step away: \(Self.clock(left)) more away from the keyboard counts the break."
+        }
+        let streak = engine.sittingStreakSeconds
+        if !engine.isOvertime {
+            // A break that did not count carries the sit over into this phase.
+            let phaseSat = TimerEngine.sittingDuration - engine.currentSeconds
+            return streak > phaseSat + 60
+                ? "until your move break (sitting \(streak / 60) min straight)"
+                : "until your move break"
+        }
+        if streak <= TimerEngine.cleanSitLimit {
+            let left = (TimerEngine.cleanSitLimit - streak) / 60 + 1
+            return "Get up within \(left) min to keep this sit clean."
+        }
+        return "This sit is past 30 min. Get up now."
+    }
+
+    private static func clock(_ seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private var stateTitle: String {
         switch engine.state {
         case .sitting: return "Sitting"
-        case .standing: return "Standing"
+        case .standing: return "Moving"
         case .paused: return "Paused"
         }
     }
 
-    // Show the icon of the mode you're switching *to* — so the button
-    // communicates destination, not action.
+    // The main button names where it takes you.
     private var switchTargetIcon: String {
-        switch engine.activeMode {
-        case .sitting: return "figure.stand"
-        case .standing: return "figure.seated.side"
-        case .paused: return "figure.stand"
-        }
+        engine.activeMode == .standing ? "figure.seated.side" : "figure.walk"
     }
 
     private var switchTargetLabel: String {
-        switch engine.activeMode {
-        case .sitting: return "standing"
-        case .standing: return "sitting"
-        case .paused: return "standing"
-        }
+        engine.activeMode == .standing ? "Back to desk" : "Move now"
     }
 
     private var stateColor: Color {
@@ -344,21 +337,5 @@ struct MenuView: View {
         case .standing: return Self.standingColor
         case .paused: return .secondary
         }
-    }
-
-    private var totalDuration: Double {
-        // Use activeMode so the ring keeps the correct denominator while
-        // paused — otherwise paused-in-standing would use sitting's duration
-        // and the ring would under-report progress.
-        switch engine.activeMode {
-        case .sitting: return Double(TimerEngine.sittingDuration)
-        case .standing: return Double(TimerEngine.standingDuration)
-        case .paused: return Double(TimerEngine.sittingDuration)  // unreachable
-        }
-    }
-
-    private var progressFraction: Double {
-        let elapsed = totalDuration - Double(engine.currentSeconds)
-        return max(0, min(1, elapsed / totalDuration))
     }
 }

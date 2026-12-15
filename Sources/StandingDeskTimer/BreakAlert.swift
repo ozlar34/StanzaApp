@@ -26,7 +26,7 @@ final class BreakAlertController {
     private var dimAnimating = false
 
     static let snoozeMinutes = [5, 10, 15]
-    static let cardSize = NSSize(width: 384, height: 232)
+    static let cardSize = NSSize(width: 384, height: 252)
     static let upDim: CGFloat = 0.38
     private static let enterDuration = 0.25
     private static let morphDuration = 0.3
@@ -284,13 +284,6 @@ struct BreakAlertView: View {
         min(1, Double(max(0, -engine.currentSeconds)) / Double(TimerEngine.sitReminderAfter))
     }
 
-    /// "1h 5m" style, for the day totals.
-    static func compact(_ seconds: Int) -> String {
-        let m = seconds / 60
-        if m < 60 { return "\(m)m" }
-        return m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)h \(m % 60)m"
-    }
-
     /// "4:05" style, for the up countdown.
     static func clock(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
@@ -301,23 +294,29 @@ struct BreakAlertView: View {
     private var upDone: Bool { isBack && motion.seconds <= 0 }
     private var accent: Color { upDone ? Self.sittingColor : Self.standingColor }
 
-    /// After a snooze, or once overtime is long, say how long you have really
-    /// been sitting: the countdown alone would hide a snooze chain.
+    /// How long this sit really is (a snooze chain or a break that did not
+    /// count keeps it going), and whether it can still be clean.
     private var standSubtitle: String {
         let streak = engine.sittingStreakSeconds
-        guard streak >= TimerEngine.sittingDuration + TimerEngine.standingDuration else {
-            return "Stand up and move."
-        }
         let m = streak / 60
+        if streak <= TimerEngine.cleanSitLimit {
+            let left = (TimerEngine.cleanSitLimit - streak) / 60 + 1
+            return "Sitting \(m) min. Up within \(left) min keeps it clean."
+        }
         let text = m < 60 ? "\(m) min" : (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min")
         return "Sitting \(text) straight."
     }
 
+    /// The break counts once you were away from the keyboard long enough.
     private var backSubtitle: String {
         let s = motion.seconds
-        if s > 0 { return "Walk, stretch, get water. \(Self.clock(s)) left." }
-        if s > -60 { return "\(TimerEngine.standingDuration / 60) min up. Stay longer if you like." }
-        return "\(-s / 60) min extra up. Nice."
+        if !engine.breakCredited {
+            if s > 0 { return "Walk away from the desk. \(Self.clock(s)) left." }
+            return "Not counted yet: step away from the keyboard."
+        }
+        if s > 0 { return "Break counted. Walk, stretch, get water. \(Self.clock(s)) left." }
+        if s > -60 { return "Break counted. Stay longer if you like." }
+        return "\(-s / 60) min extra. Nice."
     }
 
     var body: some View {
@@ -379,14 +378,14 @@ struct BreakAlertView: View {
                     .animation(.easeInOut(duration: 0.4), value: upDone)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
-                        Image(systemName: "figure.stand")
+                        Image(systemName: "figure.walk")
                             .font(.system(size: 11, weight: .semibold))
                         Text(eyebrow)
                             .font(.system(size: 10.5, weight: .semibold))
                             .tracking(1.5)
                     }
                     .foregroundColor(accent)
-                    Text(isBack ? (upDone ? "Ready to sit?" : "Up and moving") : "Time to stand")
+                    Text(isBack ? (upDone ? "Ready to sit?" : "Up and moving") : "Time to move")
                         .font(.system(size: 22, weight: .semibold))
                     Text(isBack ? backSubtitle : standSubtitle)
                         .font(.system(size: 13))
@@ -403,10 +402,8 @@ struct BreakAlertView: View {
                 }
             }
             .padding(.top, 18)
-            // While up, the faint part is what is left of this break.
-            DayBalance(standing: engine.todayStandingSeconds, sitting: engine.todaySittingSeconds,
-                       next: isBack ? max(0, motion.seconds) : TimerEngine.standingDuration)
-                .padding(.top, 16)
+            DayStrip(sits: engine.todaySits, current: engine.sittingStreakSeconds)
+                .padding(.top, 14)
         }
         .padding(.horizontal, 22)
         .padding(.top, 24)
@@ -415,8 +412,8 @@ struct BreakAlertView: View {
     }
 
     private var eyebrow: String {
-        if !isBack { return "UP · \(TimerEngine.standingDuration / 60) MIN" }
-        return upDone ? "UP · DONE" : "UP · MOVING"
+        if !isBack { return "MOVE · \(TimerEngine.standingDuration / 60) MIN" }
+        return upDone ? "MOVE · DONE" : "MOVE · AWAY"
     }
 }
 
@@ -565,7 +562,7 @@ private struct ActionRow: View {
             }
             .frame(width: picking ? 184 : 116)
 
-            GlowButton(title: "I'm up", help: "Switch to standing",
+            GlowButton(title: "I'm up", help: "Start the move break",
                        fill: [Color(red: 1.0, green: 0.65, blue: 0.25), Color(red: 1.0, green: 0.57, blue: 0.14)],
                        ink: Color(red: 0.08, green: 0.04, blue: 0.01),
                        glow: BreakAlertView.standingColor, glowing: glowing, action: onUp)
@@ -644,57 +641,23 @@ private struct GlowButton: View {
     }
 }
 
-/// Today's up vs sitting time as one bar. The faint amber part is the break
-/// you are about to take (or what is left of it, while up); the tick marks
-/// the goal of 5 up in every 30 minutes.
-private struct DayBalance: View {
-    let standing: Int
-    let sitting: Int
-    let next: Int
-    private static let goal = Double(TimerEngine.standingDuration)
-        / Double(TimerEngine.sittingDuration + TimerEngine.standingDuration)
+/// Today's clean sits under the card's buttons: the same strip as the
+/// popover, so the card shows what this break protects.
+private struct DayStrip: View {
+    let sits: [TimerEngine.Sit]
+    let current: Int
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             Rectangle()
                 .fill(Color.white.opacity(0.07))
                 .frame(height: 1)
-                .padding(.bottom, 6)
-            GeometryReader { geo in
-                let w = geo.size.width
-                let total = Double(standing + sitting + next)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
-                    if standing + sitting > 0 {
-                        HStack(spacing: 0) {
-                            Rectangle().fill(BreakAlertView.standingColor)
-                                .frame(width: w * Double(standing) / total)
-                            Rectangle().fill(BreakAlertView.standingColor.opacity(0.28))
-                                .frame(width: w * Double(next) / total)
-                            Rectangle().fill(BreakAlertView.sittingColor.opacity(0.75))
-                        }
-                        .clipShape(Capsule())
-                    }
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Color.white.opacity(0.45))
-                        .frame(width: 1.5, height: 10)
-                        .offset(x: w * Self.goal - 0.75)
-                }
+                .padding(.bottom, 4)
+            HStack(alignment: .bottom, spacing: 14) {
+                StanzaScore(sits: sits, size: 17)
+                    .fixedSize()
+                StanzaStrip(sits: sits, current: current, height: 22)
             }
-            .frame(height: 6)
-            .help("Today: up vs sitting. The faint part is this break; the tick is the 5-of-30-minutes goal.")
-            HStack {
-                legend("figure.stand", "\(BreakAlertView.compact(standing)) up", BreakAlertView.standingColor)
-                Spacer()
-                legend("figure.seated.side", "\(BreakAlertView.compact(sitting)) sitting", BreakAlertView.sittingColor)
-            }
-        }
-    }
-
-    private func legend(_ symbol: String, _ text: String, _ color: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundColor(color)
-            Text(text).font(.system(size: 11.5)).monospacedDigit().foregroundColor(.secondary)
         }
     }
 }

@@ -24,6 +24,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Hide from Dock
         NSApp.setActivationPolicy(.accessory)
 
+        // A move break counts only away from the keyboard. A playing video
+        // keeps the display awake: watching hands-off is not moving.
+        engine.secondsSinceInput = { Self.isVideoPlaying() ? 0 : Self.secondsSinceLastInput() }
+
         // Restore persisted state
         engine.restoreState()
 
@@ -296,7 +300,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 symbolName = "chair.fill"
             }
         case .standing:
-            symbolName = "figure.stand"
+            symbolName = "figure.walk"
         case .paused:
             symbolName = "figure.seated.side"  // unreachable: activeMode is never .paused
         }
@@ -315,7 +319,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             image = Self.fixedCanvasSymbol(
                 name: symbolName,
                 pointSize: pointSize,
-                accessibility: activeMode == .sitting ? "Sitting" : "Standing"
+                accessibility: activeMode == .sitting ? "Sitting" : "Moving"
             )
         }
         button.image = image
@@ -414,7 +418,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     // to add a gap between the menu bar and the popover, or to horizontally
     // offset it. A panel gives us full control over positioning.
 
-    private static let menuContentSize = NSSize(width: 200, height: 300)
+    private static let menuContentSize = NSSize(width: 240, height: 310)
     /// Horizontal offset applied AFTER centering the panel under the status
     /// item button. Positive = right, negative = left.
     private static let menuOffsetX: CGFloat = 6

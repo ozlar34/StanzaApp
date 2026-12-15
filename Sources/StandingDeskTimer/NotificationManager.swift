@@ -52,8 +52,8 @@ class NotificationManager: NSObject, NSSoundDelegate {
         switch phase {
         case .sitting:
             sendAlert(
-                title: "Time to stand up!",
-                body: "Up for \(TimerEngine.standingDuration / 60) minutes: stand and walk a bit. Click here once you're up.",
+                title: "Time to move",
+                body: "Walk away from the desk for \(TimerEngine.standingDuration / 60) minutes. Click here once you're up.",
                 category: NotificationManager.standDueCategory
             )
         case .standing:

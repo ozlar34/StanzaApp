@@ -25,10 +25,38 @@ class TimerEngine: ObservableObject {
     @Published private(set) var todaySittingSeconds: Int = 0
     @Published private(set) var todayStandingSeconds: Int = 0
 
-    /// Seconds sat since the last time the user stood (or was away 5+ min).
-    /// Unlike `currentSeconds`, a snooze does not reset it, so the stand card
-    /// can say "Sitting 40 min straight" after a snooze chain.
+    /// Seconds sat since the last real break (see `creditBreak`). Unlike
+    /// `currentSeconds`, a snooze or a too-short break does not reset it, so
+    /// the stand card can say "Sitting 40 min straight" after a snooze chain.
     @Published private(set) var sittingStreakSeconds: Int = 0
+
+    /// One sit that ended with a real break. Clean = got up within
+    /// `cleanSitLimit`. Today's list is the app's goal: keep every sit clean.
+    struct Sit: Codable, Equatable {
+        let seconds: Int
+        let endedAt: Date
+        var clean: Bool { seconds <= TimerEngine.cleanSitLimit }
+    }
+    @Published private(set) var todaySits: [Sit] = []
+    var cleanSitsToday: Int { todaySits.filter(\.clean).count }
+
+    /// The alert comes at 25 min; up to 30 min still counts as clean, so
+    /// finishing a sentence or one short snooze does not spoil the sit.
+    /// Research on breaking up sitting tests breaks every 20-30 min.
+    static let cleanSitLimit = 1800
+
+    /// A move break counts once you were away from the keyboard and mouse
+    /// this long. Lab studies find 2-3 min of light walking already helps.
+    static let minMoveSeconds = 180
+    /// No input for this long = away from the keyboard, for the move check.
+    static let moveIdleThreshold: TimeInterval = 15
+    /// Seconds since the last keyboard/mouse input. Set by AppDelegate.
+    var secondsSinceInput: () -> TimeInterval = { 0 }
+
+    /// Seconds of this move phase spent away from the keyboard.
+    @Published private(set) var moveAwaySeconds: Int = 0
+    /// This move phase already counted as a real break.
+    @Published private(set) var breakCredited: Bool = false
 
     var onCycleComplete: (() -> Void)?
 
@@ -52,6 +80,7 @@ class TimerEngine: ObservableObject {
         static let todayKey = "todayKey"
         static let todaySittingSeconds = "todaySittingSeconds"
         static let todayStandingSeconds = "todayStandingSeconds"
+        static let todaySits = "todaySits"
     }
 
     init() {
@@ -61,6 +90,10 @@ class TimerEngine: ObservableObject {
         if savedDay == todayKey {
             self.todaySittingSeconds = defaults.integer(forKey: Keys.todaySittingSeconds)
             self.todayStandingSeconds = defaults.integer(forKey: Keys.todayStandingSeconds)
+            if let data = defaults.data(forKey: Keys.todaySits),
+               let sits = try? JSONDecoder().decode([Sit].self, from: data) {
+                self.todaySits = sits
+            }
         } else {
             persistTodayTotals()
         }
@@ -80,7 +113,7 @@ class TimerEngine: ObservableObject {
     var stateLabel: String {
         switch state {
         case .sitting: return "Sit"
-        case .standing: return "Stand"
+        case .standing: return "Move"
         case .paused: return "Paused"
         }
     }
@@ -153,16 +186,39 @@ class TimerEngine: ObservableObject {
     /// Resume after unlock/wake — only if the system (not the user) paused.
     func systemResume() {
         guard state == .paused, let pausedAt = systemPausedAt else { return }
-        if Date().timeIntervalSince(pausedAt) >= TimerEngine.freshCycleAfterAway {
+        let away = Date().timeIntervalSince(pausedAt)
+        if away >= TimerEngine.freshCycleAfterAway {
             beginFreshSittingCycle()
+        } else if previousState == .standing {
+            // Locked or idle during a move break: that time was away too.
+            addMoveAway(Int(away))
         }
         start()
     }
 
+    /// Away 5+ min (lock, sleep, idle): that was a real break.
     private func beginFreshSittingCycle() {
+        creditBreak()
         previousState = .sitting
         currentSeconds = TimerEngine.sittingDuration
-        sittingStreakSeconds = 0  // being away counted as a break
+    }
+
+    /// A real break happened: the sit before it ends and goes into today's
+    /// list. Called once per break; a break with no sit before it logs nothing.
+    private func creditBreak() {
+        breakCredited = true
+        guard sittingStreakSeconds > 0 else { return }
+        rolloverTodayIfNeeded()
+        todaySits.append(Sit(seconds: sittingStreakSeconds, endedAt: Date()))
+        sittingStreakSeconds = 0
+        persistTodayTotals()
+    }
+
+    private func addMoveAway(_ seconds: Int) {
+        moveAwaySeconds += seconds
+        if !breakCredited && moveAwaySeconds >= TimerEngine.minMoveSeconds {
+            creditBreak()
+        }
     }
 
     /// Hotkey / Stream Deck key. During sitting overtime the press means "I
@@ -256,7 +312,9 @@ class TimerEngine: ObservableObject {
         case .sitting:
             todaySittingSeconds += 1
             sittingStreakSeconds += 1
-        case .standing: todayStandingSeconds += 1
+        case .standing:
+            todayStandingSeconds += 1
+            if secondsSinceInput() >= TimerEngine.moveIdleThreshold { addMoveAway(1) }
         case .paused: break
         }
         currentSeconds -= 1
@@ -273,7 +331,10 @@ class TimerEngine: ObservableObject {
         let next: TimerState = (activeMode == .standing) ? .sitting : .standing
         currentSeconds = (next == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
         previousState = next
-        if next == .standing { sittingStreakSeconds = 0 }
+        // The sit ends only when the break is real (`creditBreak`): back
+        // before that, and the same sit goes on.
+        moveAwaySeconds = 0
+        breakCredited = false
         if state != .paused {
             state = next
         }
@@ -296,12 +357,14 @@ class TimerEngine: ObservableObject {
         todayKey = now
         todaySittingSeconds = 0
         todayStandingSeconds = 0
+        todaySits = []
         persistTodayTotals()
     }
 
     func resetTodayTotals() {
         todaySittingSeconds = 0
         todayStandingSeconds = 0
+        todaySits = []
         persistTodayTotals()
     }
 
@@ -310,6 +373,7 @@ class TimerEngine: ObservableObject {
         d.set(todayKey, forKey: Keys.todayKey)
         d.set(todaySittingSeconds, forKey: Keys.todaySittingSeconds)
         d.set(todayStandingSeconds, forKey: Keys.todayStandingSeconds)
+        d.set(try? JSONEncoder().encode(todaySits), forKey: Keys.todaySits)
     }
 
     // MARK: - Persistence
@@ -322,9 +386,12 @@ class TimerEngine: ObservableObject {
         let wasPaused: Bool?           // optional for backward compat with pre-kgx state.json
         let systemPausedAt: Date?      // set only for a lock/sleep pause; optional for old files
         let sittingStreakSeconds: Int? // optional for old files
+        let moveAwaySeconds: Int?      // optional for old files
+        let breakCredited: Bool?       // optional for old files
 
         enum CodingKeys: String, CodingKey {
-            case state, currentSeconds, isRunning, savedAt, wasPaused, systemPausedAt, sittingStreakSeconds
+            case state, currentSeconds, isRunning, savedAt, wasPaused, systemPausedAt, sittingStreakSeconds,
+                 moveAwaySeconds, breakCredited
         }
     }
 
@@ -343,7 +410,9 @@ class TimerEngine: ObservableObject {
             savedAt: Date(),
             wasPaused: state == .paused,
             systemPausedAt: systemPausedAt,
-            sittingStreakSeconds: sittingStreakSeconds
+            sittingStreakSeconds: sittingStreakSeconds,
+            moveAwaySeconds: moveAwaySeconds,
+            breakCredited: breakCredited
         )
         if let data = try? JSONEncoder().encode(ps) {
             // Atomic, so the Stream Deck plugin never reads a half-written file.
@@ -373,20 +442,25 @@ class TimerEngine: ObservableObject {
         previousState = restoredState
         currentSeconds = adjustedSeconds
         isRunning = false
-        // A sitting streak keeps growing while the app was closed and running.
-        let closedSitting = ps.isRunning && restoredState == .sitting ? max(0, elapsed) : 0
-        sittingStreakSeconds = (ps.sittingStreakSeconds ?? 0) + closedSitting
+        moveAwaySeconds = ps.moveAwaySeconds ?? 0
+        breakCredited = ps.breakCredited ?? false
 
         // A manual pause survives a relaunch. Anything else — it was running,
         // or the system paused it for lock/sleep — runs again, so the app is
         // never silently stopped after login. Away 5+ min → fresh sit cycle.
         let manuallyPaused = ps.wasPaused == true && ps.systemPausedAt == nil
+        let awaySince = ps.systemPausedAt ?? ps.savedAt
+        let awayLong = !manuallyPaused && Date().timeIntervalSince(awaySince) >= TimerEngine.freshCycleAfterAway
+        // A short close while sitting still counts as sitting; a long one was
+        // a break, so it must not stretch the sit that is about to be logged.
+        let closedSitting = ps.isRunning && restoredState == .sitting && !awayLong ? max(0, elapsed) : 0
+        sittingStreakSeconds = (ps.sittingStreakSeconds ?? 0) + closedSitting
+
         if manuallyPaused {
             state = .paused
             return
         }
-        let awaySince = ps.systemPausedAt ?? ps.savedAt
-        if Date().timeIntervalSince(awaySince) >= TimerEngine.freshCycleAfterAway {
+        if awayLong {
             state = .sitting
             beginFreshSittingCycle()
         }
