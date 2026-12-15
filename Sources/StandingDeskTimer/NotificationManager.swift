@@ -53,12 +53,12 @@ class NotificationManager: NSObject, NSSoundDelegate {
         case .sitting:
             sendAlert(
                 title: "Time to move",
-                body: "Walk away from the desk for \(TimerEngine.standingDuration / 60) minutes. Click here once you're up.",
+                body: "Walk away from the desk for \(TimerEngine.standingDuration / 60) minutes. Click here to start moving.",
                 category: NotificationManager.standDueCategory
             )
         case .standing:
             // Staying up longer is fine, so no alarm and no banner: the
-            // "I'm back" card turns indigo, and one soft chime says so.
+            // move time is up, and one soft chime says so.
             NSSound(named: "Glass")?.play()
         case .paused:
             break

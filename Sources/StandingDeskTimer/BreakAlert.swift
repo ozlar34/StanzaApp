@@ -26,7 +26,7 @@ final class BreakAlertController {
     private var dimAnimating = false
 
     static let snoozeMinutes = [5, 10, 15]
-    static let cardSize = NSSize(width: 384, height: 252)
+    static let cardSize = NSSize(width: 360, height: 184)
     static let upDim: CGFloat = 0.38
     private static let enterDuration = 0.25
     private static let morphDuration = 0.3
@@ -275,8 +275,8 @@ struct BreakAlertView: View {
     let onSnooze: (_ minutes: Int) -> Void
     let onHide: () -> Void
 
-    static let standingColor = Color(red: 1.0, green: 0.60, blue: 0.20)
-    static let sittingColor = Color(red: 0.40, green: 0.55, blue: 1.0)  // same as MenuView
+    static let standingColor = MenuView.moveColor
+    static let sittingColor = MenuView.sitColor
     private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
     /// 0 when sitting overtime starts, 1 at the 10-minute reminder.
@@ -284,220 +284,173 @@ struct BreakAlertView: View {
         min(1, Double(max(0, -engine.currentSeconds)) / Double(TimerEngine.sitReminderAfter))
     }
 
-    /// "4:05" style, for the up countdown.
+    /// "4:05" style.
     static func clock(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private var isBack: Bool { motion.mode == .standing }
-    /// Up time is over: the "I'm back" card turns indigo.
-    private var upDone: Bool { isBack && motion.seconds <= 0 }
-    private var accent: Color { upDone ? Self.sittingColor : Self.standingColor }
+    /// The move break counted: the card turns indigo.
+    private var counted: Bool { isBack && engine.breakCredited }
+    private var accent: Color { counted ? Self.sittingColor : Self.standingColor }
+    /// Seconds of stepping away still needed before the break counts.
+    private var creditLeft: Int { max(0, TimerEngine.minMoveSeconds - engine.moveAwaySeconds) }
 
-    /// How long this sit really is (a snooze chain or a break that did not
-    /// count keeps it going), and whether it can still be clean.
-    private var standSubtitle: String {
-        let streak = engine.sittingStreakSeconds
-        let m = streak / 60
-        if streak <= TimerEngine.cleanSitLimit {
-            let left = (TimerEngine.cleanSitLimit - streak) / 60 + 1
-            return "Sitting \(m) min. Up within \(left) min keeps it clean."
-        }
-        let text = m < 60 ? "\(m) min" : (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min")
-        return "Sitting \(text) straight."
+    private var title: String {
+        if !isBack { return "Time to move" }
+        return counted ? "Break counted" : "Keep moving"
     }
 
-    /// The break counts once you were away from the keyboard long enough.
-    private var backSubtitle: String {
-        let s = motion.seconds
-        if !engine.breakCredited {
-            if s > 0 { return "Walk away from the desk. \(Self.clock(s)) left." }
-            return "Not counted yet: step away from the keyboard."
+    private var subtitle: String {
+        if counted { return "Nice. Head back when you like." }
+        if isBack { return "Step away from the keyboard. Counts in \(Self.clock(creditLeft))." }
+        // A snooze chain or a break that did not count keeps the sit going.
+        let streak = engine.sittingStreakSeconds
+        if streak <= TimerEngine.cleanSitLimit {
+            let left = (TimerEngine.cleanSitLimit - streak) / 60 + 1
+            return "Move within \(left) min to stay clean."
         }
-        if s > 0 { return "Break counted. Walk, stretch, get water. \(Self.clock(s)) left." }
-        if s > -60 { return "Break counted. Stay longer if you like." }
-        return "\(-s / 60) min extra. Nice."
+        let m = streak / 60
+        let text = m < 60 ? "\(m) min" : (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min")
+        return "Sitting \(text) straight. Move now."
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            content
-                .id(motion.mode)            // stand → back crossfades
-                .transition(.opacity)
-
-            Button(action: onHide) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(isBack ? "Hide until you sit down (the up time keeps counting)"
-                         : "Hide (overtime keeps counting)")
-            .padding(8)
-        }
-        .frame(width: BreakAlertController.cardSize.width, height: BreakAlertController.cardSize.height)
-        .background(
-            ZStack {
-                VisualEffectBackground()
-                // Light from behind the ring: amber, deepening with sitting
-                // overtime; flat while up; indigo once up time is done.
-                RadialGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: accent.opacity(washStrength), location: 0),
-                        .init(color: accent.opacity(0.05), location: 0.5),
-                        .init(color: .clear, location: 0.78),
-                    ]),
-                    center: UnitPoint(x: 0.16, y: 0.28),
-                    startRadius: 0,
-                    endRadius: 300
-                )
-                .animation(.easeInOut(duration: 0.4), value: upDone)
-            }
-        )
-        .clipShape(Self.shape)
-        // Lit from above: a brighter top edge reads as glass, not a flat panel.
-        .overlay(Self.shape.strokeBorder(
-            LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
-                           startPoint: .top, endPoint: .bottom),
-            lineWidth: 1))
-        .scaleEffect(motion.scale)
+        content
+            .id(motion.mode)            // sit → move crossfades
+            .transition(.opacity)
+            .frame(width: BreakAlertController.cardSize.width, height: BreakAlertController.cardSize.height)
+            .background(
+                ZStack {
+                    VisualEffectBackground()
+                    // Soft light from behind the ring: amber, deepening with
+                    // sitting overtime; indigo once the break counts.
+                    RadialGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: accent.opacity(washStrength), location: 0),
+                            .init(color: accent.opacity(0.04), location: 0.5),
+                            .init(color: .clear, location: 0.78),
+                        ]),
+                        center: UnitPoint(x: 0.14, y: 0.3),
+                        startRadius: 0,
+                        endRadius: 280
+                    )
+                    .animation(.easeInOut(duration: 0.4), value: counted)
+                }
+            )
+            .clipShape(Self.shape)
+            // Lit from above: a brighter top edge reads as glass, not a flat panel.
+            .overlay(Self.shape.strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
+                               startPoint: .top, endPoint: .bottom),
+                lineWidth: 1))
+            .scaleEffect(motion.scale)
     }
 
     private var washStrength: Double {
-        if upDone { return 0.30 }
-        if isBack { return 0.20 }
-        return 0.20 + 0.12 * Self.overtimeProgress(engine)
+        if counted { return 0.26 }
+        if isBack { return 0.16 }
+        return 0.16 + 0.12 * Self.overtimeProgress(engine)
     }
 
     private var content: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 24) {
             HStack(spacing: 16) {
-                PhaseRing(seconds: motion.seconds, isBack: isBack)
-                    .animation(.easeInOut(duration: 0.4), value: upDone)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "figure.walk")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(eyebrow)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .tracking(1.5)
-                    }
-                    .foregroundColor(accent)
-                    Text(isBack ? (upDone ? "Ready to sit?" : "Up and moving") : "Time to move")
-                        .font(.system(size: 22, weight: .semibold))
-                    Text(isBack ? backSubtitle : standSubtitle)
-                        .font(.system(size: 13))
+                PhaseRing(isBack: isBack, counted: counted,
+                          overSeconds: max(0, -motion.seconds), creditLeft: creditLeft)
+                    .animation(.easeInOut(duration: 0.4), value: counted)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 20, weight: .semibold))
+                    Text(subtitle)
+                        .font(.system(size: 14))
                         .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
             Group {
                 if isBack {
-                    BackRow(done: upDone, glowing: motion.isShown, onHide: onHide, onBack: onSwitch)
+                    BackRow(done: counted, glowing: motion.isShown, onHide: onHide, onBack: onSwitch)
                 } else {
                     ActionRow(picking: $motion.pickingSnooze, glowing: motion.isShown,
                               onUp: onSwitch, onSnooze: onSnooze)
                 }
             }
-            .padding(.top, 18)
-            DayStrip(sits: engine.todaySits, current: engine.sittingStreakSeconds)
-                .padding(.top, 14)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 24)
-        .padding(.bottom, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var eyebrow: String {
-        if !isBack { return "MOVE · \(TimerEngine.standingDuration / 60) MIN" }
-        return upDone ? "MOVE · DONE" : "MOVE · AWAY"
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
-/// The card's ring. Stand card: full amber ring, "now" then "N / min over".
-/// Up, before 0:00: amber arc counting down M:SS. Up, after: full indigo
-/// ring, "5 / min up" then "+N / min up".
+/// The card's ring. Time to move: full amber ring, "now" then "+N min".
+/// Moving: amber arc filling until the break counts, with the time left.
+/// Counted: full indigo ring with a check.
 private struct PhaseRing: View {
-    let seconds: Int
     let isBack: Bool
+    let counted: Bool
+    let overSeconds: Int
+    let creditLeft: Int
 
-    private static let amber = [Color(red: 1.0, green: 0.74, blue: 0.40), BreakAlertView.standingColor,
-                                Color(red: 0.88, green: 0.46, blue: 0.08)]
-    private static let indigo = [Color(red: 0.62, green: 0.71, blue: 1.0), BreakAlertView.sittingColor,
-                                 Color(red: 0.27, green: 0.38, blue: 0.90)]
-    private static let amberInk = Color(red: 1.0, green: 0.70, blue: 0.34)
-    private static let indigoInk = Color(red: 0.62, green: 0.71, blue: 1.0)
+    private static let amberInk = MenuView.moveInk
+    private static let indigoInk = MenuView.sitInk
+    private static let line: CGFloat = 5
 
-    private var counting: Bool { isBack && seconds > 0 }
-    private var done: Bool { isBack && seconds <= 0 }
-    private var ink: Color { done ? Self.indigoInk : Self.amberInk }
-    private var color: Color { done ? BreakAlertView.sittingColor : BreakAlertView.standingColor }
-    private var gradient: LinearGradient {
-        LinearGradient(colors: done ? Self.indigo : Self.amber,
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    /// Share of the up time used; a custom time longer than 5 min starts empty.
-    private var used: Double {
-        max(0, min(1, 1 - Double(seconds) / Double(TimerEngine.standingDuration)))
+    private var color: Color { counted ? BreakAlertView.sittingColor : BreakAlertView.standingColor }
+    private var progress: Double {
+        1 - Double(creditLeft) / Double(TimerEngine.minMoveSeconds)
     }
 
     var body: some View {
         ZStack {
-            Circle().fill(Color.black.opacity(0.24))
-            if counting {
-                Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 5.5)
+            Circle().fill(Color.black.opacity(0.22))
+            if isBack && !counted {
+                Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: Self.line)
                 Circle()
-                    .inset(by: 2.75)
-                    .trim(from: 0, to: used)
-                    .stroke(gradient, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                    .inset(by: Self.line / 2)
+                    .trim(from: 0, to: progress)
+                    .stroke(color, style: StrokeStyle(lineWidth: Self.line, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: color.opacity(0.35), radius: 10)
-                Text(BreakAlertView.clock(seconds))
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                    .animation(.linear(duration: 1), value: progress)
+                Text(BreakAlertView.clock(creditLeft))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .foregroundColor(ink)
-                    .frame(width: 58)
+                    .foregroundColor(Self.amberInk)
             } else {
                 Circle()
-                    .strokeBorder(gradient, lineWidth: 5.5)
-                    .shadow(color: color.opacity(0.35), radius: 10)
+                    .strokeBorder(color, lineWidth: Self.line)
+                    .shadow(color: color.opacity(0.35), radius: 8)
                 label
             }
         }
-        .frame(width: 76, height: 76)
+        .frame(width: 64, height: 64)
     }
 
     @ViewBuilder private var label: some View {
-        let over = max(0, -seconds)
-        if !isBack && over < 60 {
+        if counted {
+            Image(systemName: "checkmark")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundColor(Self.indigoInk)
+        } else if overSeconds < 60 {
             Text("now")
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
-                .foregroundColor(ink)
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundColor(Self.amberInk)
         } else {
-            let big = !isBack ? "\(over / 60)"
-                : (over < 60 ? "\(TimerEngine.standingDuration / 60)" : "+\(over / 60)")
-            VStack(spacing: 1) {
-                Text(big)
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+            VStack(spacing: 0) {
+                Text("+\(overSeconds / 60)")
+                    .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundColor(ink)
-                Text(isBack ? "min up" : "min over")
+                Text("min")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(color.opacity(0.85))
             }
-            .frame(width: 58)
+            .foregroundColor(Self.amberInk)
         }
     }
 }
 
-/// A quiet glass button: Snooze, Hide, and "I'm back" before 0:00.
+/// A quiet glass button: Snooze, Hide, and "Back to desk" before the break counts.
 private struct QuietButton: View {
     let title: String
     let help: String
@@ -507,7 +460,7 @@ private struct QuietButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundColor(.primary.opacity(0.88))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Self.pill.fill(Color.white.opacity(0.08)))
@@ -519,7 +472,7 @@ private struct QuietButton: View {
     }
 }
 
-/// Snooze | I'm up. Snooze opens 5m / 10m / 15m in place, and "I'm up" stays
+/// Snooze | Move now. Snooze opens 5m / 10m / 15m in place, and "Move now" stays
 /// clickable, so standing is always one click and snoozing takes two.
 private struct ActionRow: View {
     @Binding var picking: Bool
@@ -562,17 +515,17 @@ private struct ActionRow: View {
             }
             .frame(width: picking ? 184 : 116)
 
-            GlowButton(title: "I'm up", help: "Start the move break",
+            GlowButton(title: "Move now", help: "Start the move break",
                        fill: [Color(red: 1.0, green: 0.65, blue: 0.25), Color(red: 1.0, green: 0.57, blue: 0.14)],
                        ink: Color(red: 0.08, green: 0.04, blue: 0.01),
                        glow: BreakAlertView.standingColor, glowing: glowing, action: onUp)
         }
-        .frame(height: 38)
+        .frame(height: 40)
     }
 }
 
-/// Hide | I'm back. Before 0:00 "I'm back" is quiet (finishing early is fine,
-/// but not the point); at 0:00 it becomes the glowing indigo main button.
+/// Hide | Back to desk. "Back to desk" stays quiet until the break counts,
+/// then becomes the glowing indigo main button.
 private struct BackRow: View {
     let done: Bool
     let glowing: Bool
@@ -581,21 +534,21 @@ private struct BackRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            QuietButton(title: "Hide", help: "Hide until you sit down (the up time keeps counting)",
+            QuietButton(title: "Hide", help: "Hide until you sit down (the move time keeps counting)",
                         action: onHide)
-                .frame(width: 96)
+                .frame(width: 112)
             if done {
-                GlowButton(title: "I'm back, going to work", help: "Switch to sitting",
+                GlowButton(title: "Back to desk", help: "Switch to sitting",
                            fill: [Color(red: 0.42, green: 0.57, blue: 1.0), Color(red: 0.33, green: 0.47, blue: 0.93)],
                            ink: .white,
                            glow: BreakAlertView.sittingColor, glowing: glowing, action: onBack)
                     .transition(.opacity)
             } else {
-                QuietButton(title: "I'm back", help: "Switch to sitting", action: onBack)
+                QuietButton(title: "Back to desk", help: "Switch to sitting", action: onBack)
                     .transition(.opacity)
             }
         }
-        .frame(height: 38)
+        .frame(height: 40)
         .animation(.easeInOut(duration: 0.4), value: done)
     }
 }
@@ -637,27 +590,6 @@ private struct GlowButton: View {
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) { lit = false }  // also stops the repeat
-        }
-    }
-}
-
-/// Today's clean sits under the card's buttons: the same strip as the
-/// popover, so the card shows what this break protects.
-private struct DayStrip: View {
-    let sits: [TimerEngine.Sit]
-    let current: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Rectangle()
-                .fill(Color.white.opacity(0.07))
-                .frame(height: 1)
-                .padding(.bottom, 4)
-            HStack(alignment: .bottom, spacing: 14) {
-                StanzaScore(sits: sits, size: 17)
-                    .fixedSize()
-                StanzaStrip(sits: sits, current: current, height: 22)
-            }
         }
     }
 }

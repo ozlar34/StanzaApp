@@ -1,6 +1,9 @@
 import SwiftUI
 import AppKit
 
+/// The menu bar panel. Top to bottom: state, timer, one caption, two buttons,
+/// then today's clean sits. Three words (sit, move, clean), two colours
+/// (indigo = sit and clean, amber = move).
 struct MenuView: View {
     @ObservedObject var engine: TimerEngine
 
@@ -9,8 +12,12 @@ struct MenuView: View {
     @State private var pulseOpacity: Double = 1.0
     @FocusState private var timeFieldFocused: Bool
 
-    private static let sittingColor = Color(red: 0.40, green: 0.55, blue: 1.0)
-    private static let standingColor = Color(red: 1.0, green: 0.60, blue: 0.20)
+    static let sitColor = Color(red: 0.40, green: 0.55, blue: 1.0)
+    static let moveColor = Color(red: 1.0, green: 0.60, blue: 0.20)
+    /// Amber and indigo, lightened for text on the dark panel.
+    static let moveInk = Color(red: 1.0, green: 0.68, blue: 0.36)
+    static let sitInk = Color(red: 0.56, green: 0.66, blue: 1.0)
+    private static let moveButtonInk = Color(red: 0.12, green: 0.06, blue: 0.01)
 
     var body: some View {
         ZStack {
@@ -20,167 +27,26 @@ struct MenuView: View {
                     .onTapGesture { cancelEdit() }
             }
         VStack(spacing: 0) {
-            // Top row: state indicator (centered) + quit button (top-right)
-            ZStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(stateColor)
-                        .frame(width: 6, height: 6)
-                    Text(stateTitle.uppercased())
-                        .font(.system(size: 11, weight: .medium, design: .default))
-                        .tracking(2)
-                        .foregroundColor(stateColor)
-                }
-                .animation(.easeInOut(duration: 0.4), value: engine.state)
-
-                HStack {
-                    Spacer()
-                    Button(action: { NSApplication.shared.terminate(nil) }) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Quit")
-                }
-            }
-            .padding(.top, 14)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
-
-            // The goal first: today's clean sits, then the sit in progress.
+            header
+            timer
+                .padding(.top, 16)
+            caption
+                .padding(.top, 4)
+            controls
+                .padding(.top, 24)
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 1)
+                .padding(.vertical, 16)
             VStack(alignment: .leading, spacing: 8) {
-                StanzaScore(sits: engine.todaySits)
+                StanzaScore(sits: engine.todaySits, size: 18)
                 StanzaStrip(sits: engine.todaySits, current: engine.sittingStreakSeconds)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.bottom, 14)
-
-            // Compact timer: the menu bar already shows it, so it stays small.
-            VStack(spacing: 2) {
-                if isEditingTime {
-                    TextField("", text: $editBuffer)
-                        .textFieldStyle(.plain)
-                        .multilineTextAlignment(.center)
-                        .font(.system(size: 30, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(.primary)
-                        .frame(width: 110)
-                        .focused($timeFieldFocused)
-                        .onSubmit { commitEdit() }
-                        .onExitCommand { cancelEdit() }
-                        .onChange(of: timeFieldFocused, perform: { focused in
-                            if !focused && isEditingTime { cancelEdit() }
-                        })
-                } else {
-                    Text(timeText)
-                        .font(.system(size: 30, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(engine.isOvertime && engine.state == .sitting ? .orange : .primary)
-                        .lineLimit(1)
-                        .opacity(engine.state == .paused ? pulseOpacity : 1.0)
-                        .contentShape(Rectangle())
-                        .onTapGesture { beginEdit() }
-                        .help("Click to type a new time")
-                }
-                Text(caption)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 14)
-
-            // Controls: one labelled main action, two small helpers.
-            HStack(spacing: 8) {
-                Button(action: { engine.resetCurrent() }) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(width: 34, height: 32)
-                        .contentShape(Rectangle())
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Restart this phase's time")
-
-                Button(action: { engine.toggleRunning() }) {
-                    Image(systemName: engine.isRunning ? "pause" : "play")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(width: 34, height: 32)
-                        .contentShape(Rectangle())
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(engine.isRunning ? "Pause" : "Resume")
-
-                Button(action: { engine.switchNow() }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: switchTargetIcon)
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(switchTargetLabel)
-                            .font(.system(size: 12.5, weight: .semibold))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity, minHeight: 32)
-                    .contentShape(Rectangle())
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(engine.activeMode == .standing ? Self.sittingColor : Self.standingColor)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 16)
-
-            // Divider
-            Rectangle()
-                .fill(Color.primary.opacity(0.06))
-                .frame(height: 1)
-                .padding(.horizontal, 20)
-
-            // Today's totals with SF Symbol icons
-            HStack(spacing: 6) {
-                Image(systemName: "figure.walk")
-                    .font(.system(size: 10))
-                Text(formatMinutes(engine.todayStandingSeconds))
-                    .font(.system(size: 10, weight: .regular))
-                    .monospacedDigit()
-                Text("·")
-                    .font(.system(size: 10))
-                    .padding(.horizontal, 2)
-                Image(systemName: "figure.seated.side")
-                    .font(.system(size: 10))
-                Text(formatMinutes(engine.todaySittingSeconds))
-                    .font(.system(size: 10, weight: .regular))
-                    .monospacedDigit()
-
-                Button(action: { engine.resetTodayTotals() }) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Reset today's totals")
-                .padding(.leading, 4)
-            }
-            .foregroundColor(.secondary)
-            .padding(.top, 10)
-            .padding(.bottom, 14)
         }
+        .padding(16)
         .frame(width: 240)
+        .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {
             if engine.state == .paused {
                 withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
@@ -203,6 +69,154 @@ struct MenuView: View {
             if newValue == false && isEditingTime { cancelEdit() }
         })
         } // end ZStack
+    }
+
+    // MARK: - Parts
+
+    /// State on the left, the ⋯ menu (restart, reset today, quit) on the right.
+    private var header: some View {
+        HStack {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(stateDot)
+                    .frame(width: 8, height: 8)
+                Text(stateTitle)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(stateInk)
+            }
+            .animation(.easeInOut(duration: 0.4), value: stateTitle)
+            Spacer()
+            Menu {
+                Button("Restart this timer") { engine.resetCurrent() }
+                Button("Reset today…") { confirmResetToday() }
+                Divider()
+                Button("Quit Stanza") { NSApplication.shared.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Restart, reset today, quit")
+        }
+        .frame(height: 24)
+    }
+
+    @ViewBuilder private var timer: some View {
+        if isEditingTime {
+            TextField("", text: $editBuffer)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 36, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(.primary)
+                .frame(width: 130)
+                .focused($timeFieldFocused)
+                .onSubmit { commitEdit() }
+                .onExitCommand { cancelEdit() }
+                .onChange(of: timeFieldFocused, perform: { focused in
+                    if !focused && isEditingTime { cancelEdit() }
+                })
+        } else {
+            Text(timeText)
+                .font(.system(size: 36, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(timeInk)
+                .lineLimit(1)
+                .opacity(engine.state == .paused ? pulseOpacity : 1.0)
+                .contentShape(Rectangle())
+                .onTapGesture { beginEdit() }
+                .help("Click to type a new time")
+        }
+    }
+
+    @ViewBuilder private var caption: some View {
+        Group {
+            if engine.state == .standing && engine.breakCredited {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(Self.sitInk)
+                    Text("Break counted")
+                }
+            } else {
+                Text(captionText)
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundColor(.secondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Paused: one Resume button. Otherwise Pause plus the main button, which
+    /// names where it takes you.
+    @ViewBuilder private var controls: some View {
+        if engine.state == .paused {
+            mainButton(icon: "play.fill", title: "Resume", fill: Self.sitColor, ink: .white) {
+                engine.toggleRunning()
+            }
+        } else {
+            HStack(spacing: 8) {
+                Button(action: { engine.toggleRunning() }) {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(width: 40, height: 36)
+                        .contentShape(Rectangle())
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help("Pause")
+
+                if engine.activeMode == .standing {
+                    mainButton(icon: nil, title: "Back to desk", fill: Self.sitColor, ink: .white) {
+                        engine.switchNow()
+                    }
+                } else {
+                    mainButton(icon: nil, title: "Move now", fill: Self.moveColor, ink: Self.moveButtonInk,
+                               glow: engine.isOvertime) {
+                        engine.switchNow()
+                    }
+                }
+            }
+        }
+    }
+
+    private func mainButton(icon: String?, title: String, fill: Color, ink: Color,
+                            glow: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let icon {
+                    Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                }
+                Text(title).font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundColor(ink)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(fill))
+            .shadow(color: fill.opacity(glow ? 0.55 : 0), radius: 8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Reset wipes today's sits, so it asks first.
+    private func confirmResetToday() {
+        let alert = NSAlert()
+        alert.messageText = "Reset today?"
+        alert.informativeText = "This clears today's sits and clean score. It cannot be undone."
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            engine.resetTodayTotals()
+        }
     }
 
     // MARK: - Inline edit helpers
@@ -265,16 +279,6 @@ struct MenuView: View {
         return mm * 60 + ss
     }
 
-    private func formatMinutes(_ seconds: Int) -> String {
-        let minutes = seconds / 60
-        if minutes < 60 {
-            return "\(minutes)m"
-        }
-        let h = minutes / 60
-        let m = minutes % 60
-        return m == 0 ? "\(h)h" : "\(h)h\(m)m"
-    }
-
     // MARK: - Helpers
 
     /// MM:SS, H:MM:SS from one hour on, "+" in overtime.
@@ -285,29 +289,27 @@ struct MenuView: View {
         return engine.currentSeconds < 0 ? "+" + t : t
     }
 
-    /// What the time means, and what keeps this sit clean.
-    private var caption: String {
+    /// Sitting past the alert: "time to move" is amber everywhere.
+    private var sittingOvertime: Bool { engine.state == .sitting && engine.isOvertime }
+
+    /// One short line: what the time means, or what keeps this sit clean.
+    private var captionText: String {
         if engine.state == .paused { return "Paused" }
         if engine.state == .standing {
-            if engine.breakCredited {
-                return engine.isOvertime ? "Break counted. Back when you like." : "Break counted. Keep moving."
-            }
             let left = max(0, TimerEngine.minMoveSeconds - engine.moveAwaySeconds)
-            return "Step away: \(Self.clock(left)) more away from the keyboard counts the break."
+            return "Step away · counts in \(Self.clock(left))"
         }
         let streak = engine.sittingStreakSeconds
         if !engine.isOvertime {
             // A break that did not count carries the sit over into this phase.
             let phaseSat = TimerEngine.sittingDuration - engine.currentSeconds
-            return streak > phaseSat + 60
-                ? "until your move break (sitting \(streak / 60) min straight)"
-                : "until your move break"
+            return streak > phaseSat + 60 ? "until you move · \(streak / 60) min sat" : "until you move"
         }
         if streak <= TimerEngine.cleanSitLimit {
             let left = (TimerEngine.cleanSitLimit - streak) / 60 + 1
-            return "Get up within \(left) min to keep this sit clean."
+            return "Move within \(left) min to stay clean"
         }
-        return "This sit is past 30 min. Get up now."
+        return "Long sit. Move now."
     }
 
     private static func clock(_ seconds: Int) -> String {
@@ -316,26 +318,30 @@ struct MenuView: View {
 
     private var stateTitle: String {
         switch engine.state {
-        case .sitting: return "Sitting"
+        case .sitting: return engine.isOvertime ? "Time to move" : "Sitting"
         case .standing: return "Moving"
         case .paused: return "Paused"
         }
     }
 
-    // The main button names where it takes you.
-    private var switchTargetIcon: String {
-        engine.activeMode == .standing ? "figure.seated.side" : "figure.walk"
-    }
-
-    private var switchTargetLabel: String {
-        engine.activeMode == .standing ? "Back to desk" : "Move now"
-    }
-
-    private var stateColor: Color {
+    private var stateDot: Color {
         switch engine.state {
-        case .sitting: return Self.sittingColor
-        case .standing: return Self.standingColor
+        case .sitting: return engine.isOvertime ? Self.moveColor : Self.sitColor
+        case .standing: return Self.moveColor
         case .paused: return .secondary
         }
+    }
+
+    private var stateInk: Color {
+        switch engine.state {
+        case .sitting: return engine.isOvertime ? Self.moveInk : Self.sitInk
+        case .standing: return Self.moveInk
+        case .paused: return .secondary
+        }
+    }
+
+    private var timeInk: Color {
+        if engine.state == .paused { return .secondary }
+        return sittingOvertime ? Self.moveInk : .primary
     }
 }
