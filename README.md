@@ -12,7 +12,15 @@ Built with [Claude Code](https://claude.ai/code).
 
 ![Menu bar and popover](docs/menubar.png)
 
-Cycles between sitting (25 min) and a short "up" break (5 min: stand and move) with native notifications and a custom alarm sound. Glanceable mode from the menu bar, popover for controls, state persists across restarts.
+Cycles between sitting (25 min) and a short move break (5 min: walk away from the desk) with native notifications and a custom alarm sound. Glanceable mode from the menu bar, popover for controls, state persists across restarts.
+
+## The goal: clean stanzas
+
+Stanza asks one thing: **get up within 30 minutes, every sit.** A sit that ends in a real break by the 30-minute mark is *clean*. The popover and the break card lead with today's score ("5 of 6 clean today") and a strip with one bar per sit; bars under the dashed 30-minute line are clean, bars above it are too long.
+
+- The alert comes at 25 min; up to 30 min still counts as clean, so finishing a sentence or one short snooze does not spoil the sit.
+- A break is real once you were away from the keyboard and mouse for 3 minutes of the move phase (a playing video does not count as away), or away / locked for 5+ minutes at any time. Pressing "I'm up" and typing on does not end the sit.
+- Why move, not stand: in lab trials light walking breaks lower post-meal blood sugar clearly more than standing breaks, and breaks every 20-30 minutes work best. Long standing has its own risks (vein problems past about 2 h a day). These are mostly small, short lab studies, so Stanza makes no health claims.
 
 ## Requirements
 
@@ -38,11 +46,10 @@ On first launch, macOS will ask for notification permission. Allow it to receive
 
 ## Usage
 
-- **Menu bar icon:** An SF Symbol indicating the active mode (sitting figure / standing figure) followed by the countdown (`MM:SS`). When paused, the mode icon dims and a pause glyph appears next to it, so you can still tell which mode you were in.
-- **Click icon:** Opens popover with controls
-- **Start:** Begin the 25-minute sitting phase
-- **Pause:** Freeze the current countdown
-- **Switch Now:** Manually advance to the next cycle
+- **Menu bar icon:** An SF Symbol indicating the active mode (sitting figure / walking figure) followed by the countdown (`MM:SS`). When paused, the mode icon dims and a pause glyph appears next to it, so you can still tell which mode you were in.
+- **Click icon:** Opens the popover: today's clean-sit score and strip, the time with a caption that says what keeps this sit clean, and the controls
+- **Move now / Back to desk:** Switch phase
+- **Pause / Resume, Restart:** The two small buttons beside it
 - **Adjust time:** Click the countdown in the popover and type a new time. The change persists across app restart.
 - **Quit:** Close the app (state is saved)
 
@@ -77,17 +84,17 @@ Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regen
 | Phase | Duration |
 |-------|----------|
 | Sitting | 25 minutes |
-| Up (stand and move) | 5 minutes |
+| Move (walk away from the desk) | 5 minutes |
 
 The split follows the research on breaking up sitting: frequent short breaks with light movement beat long static standing.
 
 When a phase ends:
 - Sitting: a notification and the alarm sound fire. Up: one soft chime, no notification
-- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **Snooze** opens 5 / 10 / 15 min choices for more sitting, **×** hides the card while overtime keeps counting. The card also shows how long you are past your break, how long you have sat in a row (snoozes included), and today's up-vs-sitting balance. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. Behind it, every screen dims (40%, deepening to 60% over 10 minutes of overtime); the dim layer lets clicks and typing pass through to your apps. It closes by itself when you snooze or pause
+- When sitting ends, a card also appears in the middle of the screen (the one under the pointer): **I'm up** switches, **Snooze** opens 5 / 10 / 15 min choices for more sitting, **×** hides the card while overtime keeps counting. The card also shows how long you are past your break, how long you have sat in a row (snoozes included) and whether getting up now keeps the sit clean, and today's clean-sit strip. The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. Behind it, every screen dims (40%, deepening to 60% over 10 minutes of overtime); the dim layer lets clicks and typing pass through to your apps. It closes by itself when you snooze or pause
 - After **I'm up** the card turns into an "I'm back" card in place, and the screens stay dimmed (flat 38%) so you can walk away: the ring counts down the up time, and at 0:00 the card turns indigo with **I'm back, going to work** as the main button. **Hide** or **×** removes card and dim until the next phase. The card follows the timer state, so after a short screen sleep or lock it comes back
 - Sitting overtime turns the menu bar time amber; after 10 minutes of sitting overtime the alert (sound, notification, card) fires one more time
-- The phase does **not** switch on its own. The timer counts on as overtime (`+01:23`), so only time you really stood counts as standing
-- Confirm the switch by clicking the "Time to stand up!" notification, the switch button in the popover, or the hotkey / Stream Deck key (during sitting overtime and the whole up phase a press means "switch"; otherwise it pauses or resumes)
+- The phase does **not** switch on its own. The timer counts on as overtime (`+01:23`), so only time you really moved counts as moving
+- Confirm the switch by clicking the "Time to move" notification, the switch button in the popover, or the hotkey / Stream Deck key (during sitting overtime and the whole up phase a press means "switch"; otherwise it pauses or resumes)
 - The up phase can run past 5 minutes, e.g. through a short meeting; switch back when you sit
 
 ## State Persistence
