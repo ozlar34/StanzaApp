@@ -212,7 +212,10 @@ struct MenuView: View {
         alert.informativeText = "This clears today's sits and clean score. It cannot be undone."
         alert.addButton(withTitle: "Reset")
         alert.addButton(withTitle: "Cancel")
-        alert.buttons.first?.hasDestructiveAction = true
+        // Return and Esc both cancel; only a click on Reset wipes the day.
+        alert.buttons[0].hasDestructiveAction = true
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             engine.resetTodayTotals()

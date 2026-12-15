@@ -418,7 +418,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     // to add a gap between the menu bar and the popover, or to horizontally
     // offset it. A panel gives us full control over positioning.
 
-    private static let menuContentSize = NSSize(width: 240, height: 290)
+    private static let menuContentSize = NSSize(width: 240, height: 300)
     /// Horizontal offset applied AFTER centering the panel under the status
     /// item button. Positive = right, negative = left.
     private static let menuOffsetX: CGFloat = 6
@@ -497,6 +497,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             menuPanelKeyMonitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.keyDown]
             ) { [weak self] event in
+                // Only the panel's own keys: leave Esc to a dialog (Reset today).
+                guard event.window === self?.menuPanel else { return event }
                 if event.keyCode == 53 {  // Esc
                     if self?.engine.isEditingCustomTime == true {
                         // Cancel the edit instead of closing the panel.

@@ -16,7 +16,7 @@ Cycles between sitting (25 min) and a short move break (5 min: walk away from th
 
 ## The goal: clean stanzas
 
-Stanza asks one thing: **get up within 30 minutes, every sit.** A sit that ends in a real break by the 30-minute mark is *clean*. The popover and the break card lead with today's score ("5 of 6 clean today") and a strip with one bar per sit; bars under the dashed 30-minute line are clean, bars above it are too long.
+Stanza asks one thing: **get up within 30 minutes, every sit.** A sit that ends in a real break by the 30-minute mark is *clean*. The menu bar panel shows today's score ("5 of 6 clean today") and a strip with one bar per sit; filled bars under the dashed 30-minute line are clean, hollow bars above it are too long.
 
 - The alert comes at 25 min; up to 30 min still counts as clean, so finishing a sentence or one short snooze does not spoil the sit.
 - A break is real once you were away from the keyboard and mouse for 3 minutes of the move phase (a playing video does not count as away), or away / locked for 5+ minutes at any time. Pressing "Move now" and typing on does not end the sit.
