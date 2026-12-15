@@ -18,6 +18,9 @@ struct MenuView: View {
     static let moveInk = Color(red: 1.0, green: 0.68, blue: 0.36)
     static let sitInk = Color(red: 0.56, green: 0.66, blue: 1.0)
     private static let moveButtonInk = Color(red: 0.12, green: 0.06, blue: 0.01)
+    /// The break card's night ink and warm paper text, so panel and card are one family.
+    static let ink = Color(red: 0.065, green: 0.074, blue: 0.135)
+    static let paper = Color(red: 1, green: 0.97, blue: 0.91)
 
     var body: some View {
         ZStack {
@@ -43,6 +46,13 @@ struct MenuView: View {
         .padding(16)
         .frame(width: 240)
         .frame(maxHeight: .infinity, alignment: .top)
+        .background(
+            RadialGradient(colors: [glowColor.opacity(glowStrength), .clear],
+                           center: .topTrailing, startRadius: 0, endRadius: 220)
+                .animation(.easeInOut(duration: 0.6), value: glowStrength)
+        )
+        .background(Self.ink)
+        .environment(\.colorScheme, .dark)
         .onAppear {
             if engine.state == .paused {
                 withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
@@ -72,15 +82,10 @@ struct MenuView: View {
     /// State on the left, the ⋯ menu (restart, reset today, quit) on the right.
     private var header: some View {
         HStack {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(stateDot)
-                    .frame(width: 8, height: 8)
-                Text(stateTitle)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary)
-            }
-            .animation(.easeInOut(duration: 0.4), value: stateTitle)
+            headline
+                .font(.custom("Georgia", size: 18))
+                .foregroundColor(Self.paper)
+                .animation(.easeInOut(duration: 0.4), value: stateTitle)
             Spacer()
             Menu {
                 Button("Restart this timer") { engine.resetCurrent() }
@@ -122,6 +127,7 @@ struct MenuView: View {
                 .font(.system(size: 36, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundColor(timeInk)
+                .shadow(color: sittingOvertime ? Self.moveColor.opacity(0.35) : .clear, radius: 12)
                 .lineLimit(1)
                 .opacity(engine.state == .paused ? pulseOpacity : 1.0)
                 .contentShape(Rectangle())
@@ -327,16 +333,33 @@ struct MenuView: View {
         }
     }
 
-    private var stateDot: Color {
+    /// Same voice as the break card: one italic word carries the colour.
+    private var headline: Text {
         switch engine.state {
-        case .sitting: return engine.isOvertime ? Self.moveColor : Self.sitColor
-        case .standing: return Self.moveColor
-        case .paused: return .secondary
+        case .sitting where engine.isOvertime:
+            return Text("Time to ") + Text("move.").italic().foregroundColor(Self.moveInk)
+        case .sitting: return Text("Sitting.").italic().foregroundColor(Self.sitInk)
+        case .standing:
+            return engine.breakCredited
+                ? Text("Break ") + Text("counted.").italic().foregroundColor(Self.sitInk)
+                : Text("Keep ") + Text("moving.").italic().foregroundColor(Self.moveInk)
+        case .paused: return Text("Paused.").italic()
         }
     }
 
+    /// The glow: faint indigo while sitting, amber when it is time to move or
+    /// while moving, indigo again once the break counted.
+    private var glowColor: Color {
+        if engine.state == .standing && engine.breakCredited { return Self.sitColor }
+        return sittingOvertime || engine.state == .standing ? Self.moveColor : Self.sitColor
+    }
+    private var glowStrength: Double {
+        if engine.state == .paused { return 0 }
+        return sittingOvertime || engine.state == .standing ? 0.30 : 0.14
+    }
+
     private var timeInk: Color {
-        if engine.state == .paused { return .secondary }
-        return sittingOvertime ? Self.moveInk : .primary
+        if engine.state == .paused { return Self.paper.opacity(0.45) }
+        return sittingOvertime ? Self.moveInk : Self.paper
     }
 }
