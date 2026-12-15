@@ -27,7 +27,7 @@ struct StanzaStrip: View {
     var body: some View {
         GeometryReader { geo in
             let n = max(bars.count, 8)
-            let w = min(12, (geo.size.width - Self.gap * CGFloat(n - 1)) / CGFloat(n))
+            let w = max(1, min(12, (geo.size.width - Self.gap * CGFloat(n - 1)) / CGFloat(n)))
             let limitY = geo.size.height * (1 - Double(TimerEngine.cleanSitLimit) / scale)
             ZStack(alignment: .bottomLeading) {
                 Path { p in

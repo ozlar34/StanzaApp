@@ -38,7 +38,6 @@ class TimerEngine: ObservableObject {
         var clean: Bool { seconds <= TimerEngine.cleanSitLimit }
     }
     @Published private(set) var todaySits: [Sit] = []
-    var cleanSitsToday: Int { todaySits.filter(\.clean).count }
 
     /// The alert comes at 25 min; up to 30 min still counts as clean, so
     /// finishing a sentence or one short snooze does not spoil the sit.
@@ -199,6 +198,8 @@ class TimerEngine: ObservableObject {
     /// Away 5+ min (lock, sleep, idle): that was a real break.
     private func beginFreshSittingCycle() {
         creditBreak()
+        moveAwaySeconds = 0
+        breakCredited = false
         previousState = .sitting
         currentSeconds = TimerEngine.sittingDuration
     }
@@ -459,6 +460,10 @@ class TimerEngine: ObservableObject {
         if manuallyPaused {
             state = .paused
             return
+        }
+        if !awayLong && restoredState == .standing {
+            // A short absence during a move break was time away too.
+            addMoveAway(max(0, Int(Date().timeIntervalSince(awaySince))))
         }
         if awayLong {
             state = .sitting
