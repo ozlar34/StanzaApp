@@ -4,9 +4,8 @@ import Combine
 import IOKit.pwr_mgt
 import ServiceManagement
 import SwiftUI
-import UserNotifications
 
-class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var menuPanel: NSPanel?
     private var menuPanelCloseMonitor: Any?
@@ -24,40 +23,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Hide from Dock
         NSApp.setActivationPolicy(.accessory)
 
-        // A move break counts only away from the keyboard. A playing video
-        // keeps the display awake: watching hands-off is not moving.
-        engine.secondsSinceInput = { Self.isVideoPlaying() ? 0 : Self.secondsSinceLastInput() }
-
-        // Restore persisted state
-        engine.restoreState()
-
-        // Notification permission
-        UNUserNotificationCenter.current().delegate = self
-        NotificationManager.shared.requestAuthorization()
-
-        // Wire cycle completion
-        engine.onCycleComplete = { [weak self] in
+        engine.secondsSinceInput = Self.secondsSinceLastInput
+        engine.isSessionLocked = Self.isSessionLocked
+        engine.onPhaseDue = { [weak self] in
             guard let self else { return }
-            NotificationManager.shared.notifyPhaseDue(phase: self.engine.state)
-            // Sitting 0:00 or the 10-min reminder. The up-phase card needs
-            // no call: the controller follows the timer state on its own.
-            if self.engine.state == .sitting { self.breakAlert.remind() }
+            Chime.play()
+            // The break card follows the timer state on its own.
+            if self.engine.state == .desk { self.breakAlert.remind() }
         }
-        _ = breakAlert  // starts watching now, so a restored up phase shows its card
 
-        // The phase may have run out while the app was closed (restore lands
-        // in overtime without passing 0 on a tick) — remind once on launch.
-        if engine.isRunning && engine.isOvertime {
-            engine.onCycleComplete?()
-        }
+        // Desk time ran out while the app was closed → that reminder is still
+        // owed. One that was already shown stays quiet.
+        let owedReminder = engine.restoreState()
+        _ = breakAlert  // starts watching now, so a restored break shows its card
+        if owedReminder { engine.onPhaseDue?() }
 
         // Create menu bar item
         setupStatusItem()
 
         // Update menu bar title every second
         let tt = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            // Roll over totals if midnight passed, even while paused.
-            self?.engine.rolloverTodayIfNeeded()
             self?.checkAway()
             self?.updateStatusBarTitle()
         }
@@ -71,7 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         RunLoop.main.add(pt, forMode: .common)
         persistTimer = pt
 
-        // Also persist on every mode change (sit <-> stand, pause <-> resume)
+        // Also persist on every mode change (desk <-> away, pause <-> resume)
         // so external readers (the Stream Deck plugin) see it within seconds.
         // @Published fires in willSet, so hop to the next main-loop turn
         // before saving, or saveState() would read the old values.
@@ -161,36 +146,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
     }
 
-    /// No input this long → away from the desk (screen still unlocked).
-    static let awayAfterIdle: TimeInterval = 300
-
-    /// Away detection without a screen lock. Runs every second.
-    /// - Sitting, no keyboard/mouse input for 5 min, no video playing → pause.
-    /// - Paused by the system and input is back (screen unlocked) → resume;
-    ///   `systemResume` starts a fresh sit cycle after 5+ min away.
-    /// Only a pause this check made is undone by input: lock and sleep pauses
-    /// resume through unlock/wake, after the lock screen had time to appear.
-    private var pausedForIdle = false
     private var lastVideoAt = Date.distantPast
 
+    /// Left the desk without locking or telling the app: 5 min without input
+    /// and no video playing count as a break. Runs every second, in both
+    /// postures. The engine goes back to the desk on the first input.
     private func checkAway() {
         let now = Date()
         if Self.isVideoPlaying() { lastVideoAt = now }
-        let idle = Self.secondsSinceLastInput()
-        if engine.isRunning {
-            pausedForIdle = false
-            // Sitting only: in the up phase, being away from the keyboard is
-            // the point. Away time counts only from the later of: the clock's
-            // start (a Stream Deck resume or a relaunch is not keyboard input)
-            // and the end of the last video. Earlier time was never credited.
-            guard engine.state == .sitting, let started = engine.clockStartedAt else { return }
-            let away = min(idle, now.timeIntervalSince(started), now.timeIntervalSince(lastVideoAt))
-            guard away >= Self.awayAfterIdle else { return }
-            engine.idlePause(idleSeconds: Int(away))
-            pausedForIdle = true
-        } else if pausedForIdle, engine.isSystemPaused, idle < 2, !Self.isSessionLocked() {
-            pausedForIdle = false
-            engine.systemResume()
+        guard engine.state == .desk, let started = engine.clockStartedAt else { return }
+        // Count only from the later of: the clock's start (a Stream Deck
+        // resume or a relaunch is not keyboard input) and the last video.
+        let away = min(Self.secondsSinceLastInput(),
+                       now.timeIntervalSince(started), now.timeIntervalSince(lastVideoAt))
+        if away >= TimeInterval(TimerEngine.awayThreshold) {
+            engine.detectBreak(idleSeconds: Int(away))
         }
     }
 
@@ -290,20 +260,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // icon stays right after a switch while paused or a paused relaunch.
         let activeMode = engine.activeMode
 
-        // 1. Pick SF Symbol for the active mode, with a fallback for older macOS.
-        let symbolName: String
-        switch activeMode {
-        case .sitting:
-            if NSImage(systemSymbolName: "figure.seated.side", accessibilityDescription: "Sitting") != nil {
-                symbolName = "figure.seated.side"
-            } else {
-                symbolName = "chair.fill"
-            }
-        case .standing:
-            symbolName = "figure.walk"
-        case .paused:
-            symbolName = "figure.seated.side"  // unreachable: activeMode is never .paused
-        }
+        // 1. One symbol each for sitting, standing and away.
+        let away = activeMode == .away
+        let symbolName = away ? "figure.walk" : engine.posture.symbol
 
         Self.logSymbolChoiceOnce(symbolName)
 
@@ -315,23 +274,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         if engine.state == .paused {
             image = Self.pausedComposite(modeSymbol: symbolName)
         } else {
-            let pointSize: CGFloat = (activeMode == .standing) ? 17 : 15
+            let pointSize: CGFloat = symbolName.hasPrefix("figure.seated") ? 15 : 17
             image = Self.fixedCanvasSymbol(
                 name: symbolName,
                 pointSize: pointSize,
-                accessibility: activeMode == .sitting ? "Sitting" : "Moving"
+                accessibility: away ? "Away" : engine.posture.title
             )
         }
         button.image = image
 
-        // 3. Countdown title. Sitting overtime turns amber and bolder, so a
-        // missed alert still shows at a glance that it is time to stand.
-        let sitOvertime = engine.isRunning && engine.state == .sitting && engine.isOvertime
+        // 3. Countdown title. A due break turns amber and bolder, so a
+        // missed reminder still shows at a glance.
         var attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: sitOvertime ? .semibold : .regular),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: engine.isBreakDue ? .semibold : .regular),
             .baselineOffset: -0.5
         ]
-        if sitOvertime {
+        if engine.isBreakDue {
             attributes[.foregroundColor] = NSColor.systemOrange
         }
         button.attributedTitle = NSAttributedString(string: engine.formattedTime, attributes: attributes)
@@ -346,7 +304,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         print("[AppDelegate] Menu bar mode symbol loaded: \(name)")
     }
 
-    /// Canvas reserved for the active-mode icon. Both sitting and standing symbols
+    /// Canvas reserved for the active-mode icon. All symbols
     /// are drawn centered into this fixed box so the NSStatusItem width does not
     /// shift when the mode changes.
     private static let modeIconCanvas = NSSize(width: 22, height: 18)
@@ -418,7 +376,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     // to add a gap between the menu bar and the popover, or to horizontally
     // offset it. A panel gives us full control over positioning.
 
-    private static let menuContentSize = NSSize(width: 240, height: 256)
     /// Horizontal offset applied AFTER centering the panel under the status
     /// item button. Positive = right, negative = left.
     private static let menuOffsetX: CGFloat = 6
@@ -434,7 +391,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             panel = existing
         } else {
             panel = MenuPanel(
-                contentRect: NSRect(origin: .zero, size: Self.menuContentSize),
+                contentRect: NSRect(origin: .zero, size: MenuView.size),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -452,11 +409,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             // Default NSHostingView sets I-beam cursor rects around SwiftUI
             // Text views — misleading here since no text is selectable.
             let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine))
-            hostingView.frame = NSRect(origin: .zero, size: Self.menuContentSize)
+            hostingView.frame = NSRect(origin: .zero, size: MenuView.size)
             hostingView.wantsLayer = true
             hostingView.layer?.cornerRadius = 10
             hostingView.layer?.masksToBounds = true
-            hostingView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
             panel.contentView = hostingView
 
             menuPanel = panel
@@ -467,9 +423,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let buttonFrameInWindow = button.convert(button.bounds, to: nil)
         let buttonFrameOnScreen = buttonWindow.convertToScreen(buttonFrameInWindow)
 
-        let panelSize = Self.menuContentSize
+        let panelSize = MenuView.size
         let buttonCenterX = buttonFrameOnScreen.midX
-        let originX = buttonCenterX - panelSize.width / 2 + Self.menuOffsetX
+        var originX = buttonCenterX - panelSize.width / 2 + Self.menuOffsetX
+        if let visible = buttonWindow.screen?.visibleFrame {
+            originX = max(visible.minX + 8, min(originX, visible.maxX - panelSize.width - 8))
+        }
         let originY = buttonFrameOnScreen.minY - Self.menuGapBelowMenuBar - panelSize.height
 
         panel.setFrame(
@@ -477,7 +436,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             display: true
         )
 
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.12
+            panel.animator().alphaValue = 1
+        }
         // Make key without activating the app so our tracking areas own
         // cursor updates over other apps' windows.
         panel.makeKey()
@@ -497,15 +461,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             menuPanelKeyMonitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.keyDown]
             ) { [weak self] event in
-                // Only the panel's own keys: leave Esc to a dialog (Reset today).
                 guard event.window === self?.menuPanel else { return event }
                 if event.keyCode == 53 {  // Esc
-                    if self?.engine.isEditingCustomTime == true {
-                        // Cancel the edit instead of closing the panel.
-                        // MenuView's onChange(of: isEditingCustomTime) will tear down its local edit state.
-                        self?.engine.isEditingCustomTime = false
-                        return nil
-                    }
                     self?.closeMenuPanel()
                     return nil
                 }
@@ -545,34 +502,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
     }
 
-    // MARK: - UNUserNotificationCenterDelegate
-
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        // Show notifications even when app is in foreground
-        completionHandler([.banner, .sound])
-    }
-
-    /// A click on the "time to stand" alert confirms the user stood up. The
-    /// state check ignores a stale alert clicked later from Notification Center.
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        let isStandDue = response.notification.request.content.categoryIdentifier
-            == NotificationManager.standDueCategory
-        DispatchQueue.main.async { [weak self] in
-            defer { completionHandler() }
-            guard let self, isStandDue,
-                  response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-                  self.engine.state == .sitting, self.engine.isOvertime else { return }
-            self.engine.switchNow()
-        }
-    }
 }
 
 /// NSPanel subclass that can become key while still not activating its app.

@@ -1,129 +1,89 @@
 import Foundation
 import Combine
 
+/// The phase on the clock. Raw values are the names older versions wrote to
+/// state.json (and the Stream Deck plugin reads): "standing" was always the
+/// 5-minute break, never working at a raised desk. That is `Posture`.
 enum TimerState: String, Codable {
-    case sitting
-    case standing
+    case desk = "sitting"
+    case away = "standing"
     case paused
 }
 
+/// How you work at the desk. Changing it never touches the timer.
+enum Posture: String, Codable, CaseIterable {
+    case sitting
+    case standing
+
+    var title: String { self == .sitting ? "Sitting" : "Standing" }
+}
+
+/// One clock: 25 min at the desk, 5 min away. At zero it counts on as
+/// overtime ("+01:23") until you switch.
 class TimerEngine: ObservableObject {
-    static let sittingDuration = 1500  // 25 minutes
-    static let standingDuration = 300  // 5 minutes "up": stand and move
+    static let deskDuration = 1500  // 25 minutes
+    static let awayDuration = 300   // 5 minutes
+    static let snoozeDuration = 300 // "Remind in 5 min"
 
-    @Published var state: TimerState = .sitting
-    @Published var currentSeconds: Int = sittingDuration
-    @Published var isRunning: Bool = false
+    @Published private(set) var state: TimerState = .desk
+    @Published private(set) var currentSeconds: Int = deskDuration
+    @Published private(set) var isRunning: Bool = false
+    @Published private(set) var posture: Posture = .sitting
 
-    /// Transient UI flag — true while MenuView's custom-time TextField is active.
-    /// Exposed so AppDelegate's panel key monitor can route Esc to cancel-edit
-    /// instead of close-panel. NOT persisted.
-    @Published var isEditingCustomTime: Bool = false
+    /// Full length of the interval on the clock, for the Stream Deck ring.
+    private(set) var intervalSeconds: Int = deskDuration
 
-    /// Total seconds spent in each mode today. Keyed by local calendar day —
-    /// rolls over automatically when the date changes.
-    @Published private(set) var todaySittingSeconds: Int = 0
-    @Published private(set) var todayStandingSeconds: Int = 0
+    /// This break was noticed (5 min without input), not chosen: no card.
+    private(set) var breakWasDetected = false
 
-    /// Seconds sat since the last real break (see `creditBreak`). Unlike
-    /// `currentSeconds`, a snooze or a too-short break does not reset it, so
-    /// the stand card can say "Sitting 40 min straight" after a snooze chain.
-    @Published private(set) var sittingStreakSeconds: Int = 0
+    /// The clock just reached zero. `state` says which phase ran out.
+    var onPhaseDue: (() -> Void)?
 
-    /// One sit that ended with a real break. Clean = got up within
-    /// `cleanSitLimit`. Today's list is the app's goal: keep every sit clean.
-    struct Sit: Codable, Equatable {
-        let seconds: Int
-        let endedAt: Date
-        var clean: Bool { seconds <= TimerEngine.cleanSitLimit }
-    }
-    @Published private(set) var todaySits: [Sit] = []
-
-    /// The alert comes at 25 min; up to 30 min still counts as clean, so
-    /// finishing a sentence or one short snooze does not spoil the sit.
-    /// Research on breaking up sitting tests breaks every 20-30 min.
-    static let cleanSitLimit = 1800
-
-    /// A move break counts once you were away from the keyboard and mouse
-    /// this long. Lab studies find 2-3 min of light walking already helps.
-    static let minMoveSeconds = 180
-    /// No input for this long = away from the keyboard, for the move check.
-    static let moveIdleThreshold: TimeInterval = 15
-    /// Seconds since the last keyboard/mouse input. Set by AppDelegate.
-    var secondsSinceInput: () -> TimeInterval = { 0 }
-
-    /// Seconds of this move phase spent away from the keyboard.
-    @Published private(set) var moveAwaySeconds: Int = 0
-    /// This move phase already counted as a real break.
-    @Published private(set) var breakCredited: Bool = false
-
-    var onCycleComplete: (() -> Void)?
+    /// Set by AppDelegate. Seconds since the last keyboard or mouse input.
+    var secondsSinceInput: () -> TimeInterval = { .infinity }
+    var isSessionLocked: () -> Bool = { false }
+    /// Replaced in tests.
+    var now: () -> Date = { Date() }
 
     private var timer: Timer?
-    private var previousState: TimerState = .sitting
+    private var previousState: TimerState = .desk
 
     /// Set when the system (screen lock, sleep) paused the timer, not the user.
     /// Only a system pause auto-resumes; a manual pause stays paused.
     private var systemPausedAt: Date?
 
-    /// Away at least this long → resume into a fresh sitting cycle, because
-    /// being away already counted as a break.
-    static let freshCycleAfterAway: TimeInterval = 300
+    /// When the running break reaches zero. A break follows the wall clock, so
+    /// it stays right while the display or the Mac sleeps.
+    private var breakEndsAt: Date?
 
-    /// Sitting overtime this long → alert one more time. One alert at 0 is
-    /// easy to miss; one reminder catches that without nagging every minute.
-    static let sitReminderAfter = 600
-    private var todayKey: String = TimerEngine.currentDayKey()
+    /// When the clock last started (start, resume, phase switch). Idle time
+    /// before this was never on the clock, so away detection must not count it.
+    private(set) var clockStartedAt: Date?
 
-    private enum Keys {
-        static let todayKey = "todayKey"
-        static let todaySittingSeconds = "todaySittingSeconds"
-        static let todayStandingSeconds = "todayStandingSeconds"
-        static let todaySits = "todaySits"
+    /// Gone this long = a full break, so the next desk interval starts fresh.
+    static let awayThreshold = 300
+
+    private let stateFileURL: URL
+
+    init(stateFileURL: URL = TimerEngine.defaultStateFileURL) {
+        self.stateFileURL = stateFileURL
     }
 
-    init() {
-        // Restore today's totals if they belong to today; otherwise start fresh.
-        let defaults = UserDefaults.standard
-        let savedDay = defaults.string(forKey: Keys.todayKey)
-        if savedDay == todayKey {
-            self.todaySittingSeconds = defaults.integer(forKey: Keys.todaySittingSeconds)
-            self.todayStandingSeconds = defaults.integer(forKey: Keys.todayStandingSeconds)
-            if let data = defaults.data(forKey: Keys.todaySits),
-               let sits = try? JSONDecoder().decode([Sit].self, from: data) {
-                self.todaySits = sits
-            }
-        } else {
-            persistTodayTotals()
-        }
+    var formattedTime: String { Self.clock(currentSeconds) }
+
+    /// The one time format: MM:SS, minutes may pass 59, "+" after zero.
+    static func clock(_ seconds: Int) -> String {
+        let t = abs(seconds)
+        return (seconds < 0 ? "+" : "") + String(format: "%02d:%02d", t / 60, t % 60)
     }
 
-    var formattedTime: String {
-        let total = abs(currentSeconds)
-        let mmss = String(format: "%02d:%02d", total / 60, total % 60)
-        return currentSeconds < 0 ? "+" + mmss : mmss
-    }
-
-    /// The phase's time is up and the user has not switched yet. The timer
-    /// keeps counting (negative = overtime) and keeps crediting the mode the
-    /// user is really in — a phase never switches on its own.
     var isOvertime: Bool { currentSeconds <= 0 }
 
-    var stateLabel: String {
-        switch state {
-        case .sitting: return "Sit"
-        case .standing: return "Move"
-        case .paused: return "Paused"
-        }
-    }
+    /// The phase on the clock, also while paused.
+    var activeMode: TimerState { state == .paused ? previousState : state }
 
-    /// The mode whose cycle is currently on the clock. When running, this is
-    /// `state`; when paused, it's the mode the user paused from — so UI that
-    /// needs the current cycle's duration (e.g. the progress ring) stays
-    /// correct while paused instead of reverting to sitting.
-    var activeMode: TimerState {
-        state == .paused ? previousState : state
-    }
+    /// Desk time is up and the clock is running: time for a break.
+    var isBreakDue: Bool { state == .desk && isOvertime }
 
     // MARK: - Controls
 
@@ -131,9 +91,7 @@ class TimerEngine: ObservableObject {
         guard !isRunning else { return }
         systemPausedAt = nil
         isRunning = true
-        if state == .paused {
-            state = previousState
-        }
+        if state == .paused { state = previousState }
         startTimer()
     }
 
@@ -146,155 +104,97 @@ class TimerEngine: ObservableObject {
         stopTimer()
     }
 
-    /// Pause because the screen locked or the Mac slept. Unlike `pause()`,
-    /// this one is undone automatically by `systemResume()`.
-    func systemPause() {
-        guard isRunning else { return }
-        pause()
-        systemPausedAt = Date()
-        saveState()
+    func toggleRunning() {
+        if isRunning { pause() } else { start() }
     }
 
-    /// No keyboard/mouse input for `idleSeconds` → the user left the desk
-    /// without locking (e.g. breakfast). Pause as if they locked the screen
-    /// when they left: the idle time is taken back from today's totals, and
-    /// `systemPausedAt` is backdated so `systemResume()` sees the real absence.
-    func idlePause(idleSeconds: Int) {
-        guard isRunning else { return }
-        let mode = state
-        pause()
-        switch mode {
-        case .sitting:
-            todaySittingSeconds = max(0, todaySittingSeconds - idleSeconds)
-            sittingStreakSeconds = max(0, sittingStreakSeconds - idleSeconds)
-        case .standing:
-            todayStandingSeconds = max(0, todayStandingSeconds - idleSeconds)
-        case .paused: break
-        }
-        systemPausedAt = Date().addingTimeInterval(-TimeInterval(idleSeconds))
-        saveState()
-    }
-
-    /// When the clock last started (start, resume, phase switch). Idle time
-    /// before this was never credited, so away detection must not count it.
-    private(set) var clockStartedAt: Date?
-
-    /// Paused by lock, sleep or idle — not by the user.
-    var isSystemPaused: Bool { state == .paused && systemPausedAt != nil }
-
-    /// Resume after unlock/wake — only if the system (not the user) paused.
-    func systemResume() {
-        guard state == .paused, let pausedAt = systemPausedAt else { return }
-        let away = Date().timeIntervalSince(pausedAt)
-        if away >= TimerEngine.freshCycleAfterAway {
-            beginFreshSittingCycle()
-        } else if previousState == .standing {
-            // Locked or idle during a move break: that time was away too.
-            addMoveAway(Int(away))
-        }
-        start()
-    }
-
-    /// Away 5+ min (lock, sleep, idle): that was a real break.
-    private func beginFreshSittingCycle() {
-        creditBreak()
-        moveAwaySeconds = 0
-        breakCredited = false
-        previousState = .sitting
-        currentSeconds = TimerEngine.sittingDuration
-    }
-
-    /// A real break happened: the sit before it ends and goes into today's
-    /// list. Called once per break; a break with no sit before it logs nothing.
-    private func creditBreak() {
-        breakCredited = true
-        guard sittingStreakSeconds > 0 else { return }
-        rolloverTodayIfNeeded()
-        todaySits.append(Sit(seconds: sittingStreakSeconds, endedAt: Date()))
-        sittingStreakSeconds = 0
-        persistTodayTotals()
-    }
-
-    private func addMoveAway(_ seconds: Int) {
-        moveAwaySeconds += seconds
-        if !breakCredited && moveAwaySeconds >= TimerEngine.minMoveSeconds {
-            creditBreak()
-        }
-    }
-
-    /// Hotkey / Stream Deck key. During sitting overtime the press means "I
-    /// stood up"; during the whole up phase it means "I'm back" (sit down),
-    /// also before 0:00. Otherwise it pauses or resumes. The popover's pause
-    /// button calls `toggleRunning()` and always pauses.
+    /// Hotkey / Stream Deck key: the obvious next step. Break due → take it,
+    /// away → back to desk, otherwise pause or resume.
     func keyPress() {
-        if isRunning && (isOvertime || state == .standing) {
-            switchNow()
+        if isBreakDue {
+            takeBreak()
+        } else if state == .away {
+            backToDesk()
         } else {
             toggleRunning()
         }
     }
 
-    func toggleRunning() {
-        if isRunning {
-            pause()
-        } else {
-            start()
-        }
-    }
+    func takeBreak() { begin(.away, seconds: Self.awayDuration) }
 
-    func switchNow() {
-        stopTimer()
-        advanceCycle()
-        if isRunning {
-            startTimer()
-        }
-        saveState()  // while paused, no @Published mode change fires the saver
-    }
+    func backToDesk() { begin(.desk, seconds: Self.deskDuration) }
 
-    func resetCurrent() {
-        switch state {
-        case .sitting: currentSeconds = TimerEngine.sittingDuration
-        case .standing: currentSeconds = TimerEngine.standingDuration
-        case .paused:
-            currentSeconds = (previousState == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
-        }
-        saveState()  // time-only change: persist now so external readers (Stream Deck) stay in sync
-    }
-
-    /// Nudges the current cycle's remaining time. Positive delta adds time, negative subtracts.
-    /// Clamps at 1 second on the low end (never 0 or negative). No upper clamp.
-    /// Does NOT change `state`, `previousState`, `isRunning`, or the running Timer — safe to call while running OR paused.
-    /// `@Published` on `currentSeconds` propagates the update to the UI automatically.
-    func adjustCurrentCycle(bySeconds delta: Int) {
-        currentSeconds = max(1, currentSeconds + delta)
+    func setPosture(_ new: Posture) {
+        guard new != posture else { return }
+        posture = new
         saveState()
     }
 
-    /// Gives the current phase `seconds` more, counted from now when in
-    /// overtime (`adjustCurrentCycle` would subtract the overtime first).
-    func snooze(bySeconds seconds: Int) {
-        currentSeconds = max(0, currentSeconds) + seconds
+    /// "Remind in 5 min", counted from now, not from when the time ran out.
+    func snooze() {
+        guard activeMode == .desk else { return }
+        setClock(Self.snoozeDuration)
         saveState()
     }
 
-    /// Sets the current cycle's remaining time to an absolute value in seconds.
-    /// Clamps at 1 second on the low end (never 0 or negative). No upper clamp —
-    /// caller is expected to have validated MM:SS input.
-    /// Does NOT change `state`, `previousState`, `isRunning`, or the running Timer —
-    /// safe to call while running OR paused. `@Published` on `currentSeconds`
-    /// propagates the update to the UI automatically.
-    func setCurrentCycleSeconds(_ seconds: Int) {
-        currentSeconds = max(1, seconds)
+    func restartTimer() {
+        setClock(activeMode == .away ? Self.awayDuration : Self.deskDuration)
         saveState()
+    }
+
+    // MARK: - Away without telling the app
+
+    /// The screen locked or the Mac slept. A break simply goes on; desk time
+    /// freezes until `systemResume()`.
+    func systemPause() {
+        guard isRunning, state == .desk else { return }
+        pause()
+        systemPausedAt = now()
+        saveState()
+    }
+
+    /// Unlocked or awake again. Does nothing after a manual pause.
+    func systemResume() {
+        guard state == .paused, let pausedAt = systemPausedAt else { return }
+        if now().timeIntervalSince(pausedAt) >= TimeInterval(Self.awayThreshold) {
+            previousState = .desk
+            setClock(Self.deskDuration)
+        }
+        start()
+    }
+
+    /// No input for `idleSeconds` at the desk: you already left. The break is
+    /// backdated to when you did, so after 5 minutes it is complete at 00:00.
+    func detectBreak(idleSeconds: Int) {
+        guard state == .desk else { return }
+        begin(.away, seconds: Self.awayDuration - idleSeconds, detected: true)
     }
 
     // MARK: - Internal
 
+    private func begin(_ phase: TimerState, seconds: Int, detected: Bool = false) {
+        stopTimer()
+        systemPausedAt = nil
+        breakWasDetected = detected
+        previousState = phase
+        state = phase
+        isRunning = true
+        setClock(seconds)
+        intervalSeconds = phase == .away ? Self.awayDuration : Self.deskDuration
+        startTimer()
+        saveState()
+    }
+
+    private func setClock(_ seconds: Int) {
+        currentSeconds = seconds
+        intervalSeconds = max(1, seconds)
+        breakEndsAt = now().addingTimeInterval(TimeInterval(seconds))
+    }
+
     private func startTimer() {
-        clockStartedAt = Date()
-        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
+        clockStartedAt = now()
+        breakEndsAt = now().addingTimeInterval(TimeInterval(currentSeconds))
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -304,99 +204,43 @@ class TimerEngine: ObservableObject {
         timer = nil
     }
 
-    private func tick() {
-        rolloverTodayIfNeeded()
-        // Credit the mode the user is in, then count down — past zero into
-        // overtime. The switch waits for the user to confirm it, so standing
-        // time is only counted once they actually stand.
+    func tick() {
         switch state {
-        case .sitting:
-            todaySittingSeconds += 1
-            sittingStreakSeconds += 1
-        case .standing:
-            todayStandingSeconds += 1
-            if secondsSinceInput() >= TimerEngine.moveIdleThreshold { addMoveAway(1) }
-        case .paused: break
+        case .desk:
+            currentSeconds -= 1
+            if currentSeconds == 0 { onPhaseDue?() }
+        case .away:
+            guard let breakEndsAt else { return }
+            let before = currentSeconds
+            currentSeconds = Int(breakEndsAt.timeIntervalSince(now()).rounded())
+            if before > 0 && currentSeconds <= 0 {
+                // Much later than zero = the Mac slept through it: no late chime.
+                if currentSeconds > -5 { onPhaseDue?() }
+            } else if currentSeconds < 0 {
+                // Break over: the first input after zero means you are back.
+                let idle = secondsSinceInput()
+                if idle < 2, idle < TimeInterval(-currentSeconds), !isSessionLocked() { backToDesk() }
+            }
+        case .paused:
+            break
         }
-        currentSeconds -= 1
-        if currentSeconds == 0
-            || (state == .sitting && currentSeconds == -TimerEngine.sitReminderAfter) {
-            onCycleComplete?()
-        }
-    }
-
-    /// Moves to the other mode. Uses `activeMode` so a switch while paused in
-    /// standing goes to sitting (it used to go to standing), and stays paused
-    /// so "not running" always shows as paused.
-    private func advanceCycle() {
-        let next: TimerState = (activeMode == .standing) ? .sitting : .standing
-        currentSeconds = (next == .standing) ? TimerEngine.standingDuration : TimerEngine.sittingDuration
-        previousState = next
-        // The sit ends only when the break is real (`creditBreak`): back
-        // before that, and the same sit goes on.
-        moveAwaySeconds = 0
-        breakCredited = false
-        if state != .paused {
-            state = next
-        }
-    }
-
-    // MARK: - Daily totals
-
-    private static func currentDayKey() -> String {
-        let f = DateFormatter()
-        f.calendar = .current
-        f.locale = .current
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
-    }
-
-    func rolloverTodayIfNeeded() {
-        let now = TimerEngine.currentDayKey()
-        guard now != todayKey else { return }
-        todayKey = now
-        todaySittingSeconds = 0
-        todayStandingSeconds = 0
-        todaySits = []
-        persistTodayTotals()
-    }
-
-    func resetTodayTotals() {
-        todaySittingSeconds = 0
-        todayStandingSeconds = 0
-        todaySits = []
-        persistTodayTotals()
-    }
-
-    private func persistTodayTotals() {
-        let d = UserDefaults.standard
-        d.set(todayKey, forKey: Keys.todayKey)
-        d.set(todaySittingSeconds, forKey: Keys.todaySittingSeconds)
-        d.set(todayStandingSeconds, forKey: Keys.todayStandingSeconds)
-        d.set(try? JSONEncoder().encode(todaySits), forKey: Keys.todaySits)
     }
 
     // MARK: - Persistence
 
+    /// Fields after `savedAt` are optional so files from older versions load.
     struct PersistedState: Codable {
-        let state: TimerState          // the active mode (never .paused on disk)
+        let state: TimerState          // the phase (never .paused on disk)
         let currentSeconds: Int
         let isRunning: Bool
         let savedAt: Date
-        let wasPaused: Bool?           // optional for backward compat with pre-kgx state.json
-        let systemPausedAt: Date?      // set only for a lock/sleep pause; optional for old files
-        let sittingStreakSeconds: Int? // optional for old files
-        let moveAwaySeconds: Int?      // optional for old files
-        let breakCredited: Bool?       // optional for old files
-
-        enum CodingKeys: String, CodingKey {
-            case state, currentSeconds, isRunning, savedAt, wasPaused, systemPausedAt, sittingStreakSeconds,
-                 moveAwaySeconds, breakCredited
-        }
+        let wasPaused: Bool?
+        let systemPausedAt: Date?      // set only for a lock/sleep pause
+        let posture: Posture?
+        let intervalSeconds: Int?
     }
 
-    private var stateFileURL: URL {
+    static var defaultStateFileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = support.appendingPathComponent("StandingDeskTimer", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -405,70 +249,52 @@ class TimerEngine: ObservableObject {
 
     func saveState() {
         let ps = PersistedState(
-            state: state == .paused ? previousState : state,
+            state: activeMode,
             currentSeconds: currentSeconds,
             isRunning: isRunning,
-            savedAt: Date(),
+            savedAt: now(),
             wasPaused: state == .paused,
             systemPausedAt: systemPausedAt,
-            sittingStreakSeconds: sittingStreakSeconds,
-            moveAwaySeconds: moveAwaySeconds,
-            breakCredited: breakCredited
+            posture: posture,
+            intervalSeconds: intervalSeconds
         )
         if let data = try? JSONEncoder().encode(ps) {
             // Atomic, so the Stream Deck plugin never reads a half-written file.
             try? data.write(to: stateFileURL, options: .atomic)
         }
-        persistTodayTotals()
     }
 
-    func restoreState() {
+    /// Picks up where the last run stopped. Returns true when desk time ran
+    /// out while the app was closed, so that reminder is still owed.
+    func restoreState() -> Bool {
         guard let data = try? Data(contentsOf: stateFileURL),
               let ps = try? JSONDecoder().decode(PersistedState.self, from: data) else {
             start()  // first launch: run by default
-            return
+            return false
         }
+        posture = ps.posture ?? .sitting
+        let phase: TimerState = ps.state == .away ? .away : .desk
+        state = phase
+        previousState = phase
+        currentSeconds = ps.currentSeconds
+        intervalSeconds = ps.intervalSeconds
+            ?? (phase == .away ? Self.awayDuration : Self.deskDuration)
 
-        // Adjust for time elapsed while the app was closed. Phases never
-        // switch on their own, so the time just runs on (into overtime).
-        // saveState never writes .paused as `state`; map it defensively.
-        let elapsed = Int(Date().timeIntervalSince(ps.savedAt))
-        let restoredState: TimerState = (ps.state == .standing) ? .standing : .sitting
-        var adjustedSeconds = ps.currentSeconds
-        if ps.isRunning && elapsed > 0 {
-            adjustedSeconds -= elapsed
-        }
-
-        state = restoredState
-        previousState = restoredState
-        currentSeconds = adjustedSeconds
-        isRunning = false
-        moveAwaySeconds = ps.moveAwaySeconds ?? 0
-        breakCredited = ps.breakCredited ?? false
-
-        // A manual pause survives a relaunch. Anything else — it was running,
-        // or the system paused it for lock/sleep — runs again, so the app is
-        // never silently stopped after login. Away 5+ min → fresh sit cycle.
-        let manuallyPaused = ps.wasPaused == true && ps.systemPausedAt == nil
-        let awaySince = ps.systemPausedAt ?? ps.savedAt
-        let awayLong = !manuallyPaused && Date().timeIntervalSince(awaySince) >= TimerEngine.freshCycleAfterAway
-        // A short close while sitting still counts as sitting; a long one was
-        // a break, so it must not stretch the sit that is about to be logged.
-        let closedSitting = ps.isRunning && restoredState == .sitting && !awayLong ? max(0, elapsed) : 0
-        sittingStreakSeconds = (ps.sittingStreakSeconds ?? 0) + closedSitting
-
-        if manuallyPaused {
+        // A manual pause survives a relaunch. Anything else runs again, so the
+        // app is never silently stopped after login.
+        if ps.wasPaused == true && ps.systemPausedAt == nil {
             state = .paused
-            return
+            return false
         }
-        if !awayLong && restoredState == .standing {
-            // A short absence during a move break was time away too.
-            addMoveAway(max(0, Int(Date().timeIntervalSince(awaySince))))
-        }
-        if awayLong {
-            state = .sitting
-            beginFreshSittingCycle()
+        let gone = max(0, Int(now().timeIntervalSince(ps.systemPausedAt ?? ps.savedAt)))
+        if gone >= Self.awayThreshold {
+            state = .desk
+            previousState = .desk
+            setClock(Self.deskDuration)
+        } else if phase == .away || ps.isRunning {
+            currentSeconds -= gone  // a locked desk timer was frozen; all else ran on
         }
         start()
+        return state == .desk && ps.currentSeconds > 0 && currentSeconds <= 0
     }
 }

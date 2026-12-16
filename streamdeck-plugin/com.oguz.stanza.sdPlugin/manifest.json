@@ -3,7 +3,7 @@
   "Name": "Stanza",
   "Version": "1.0.0.0",
   "Author": "Oguz Oral",
-  "Description": "Shows Stanza's live sit/stand state on a key; press to pause or resume.",
+  "Description": "Shows Stanza's live timer on a key; press to pause, take a due break, or come back.",
   "Icon": "imgs/plugin",
   "Category": "Stanza",
   "CategoryIcon": "imgs/plugin",
@@ -25,7 +25,7 @@
     {
       "UUID": "com.oguz.stanza.status",
       "Name": "Sit/Stand Status",
-      "Tooltip": "Live Stanza mode with a time-left ring. Press to pause or resume; in overtime, press to switch.",
+      "Tooltip": "Sitting, standing or away, with a time-left ring. Press to pause or resume; when a break is due, press to take it; when away, press when you are back.",
       "Icon": "imgs/action",
       "SupportedInMultiActions": false,
       "States": [

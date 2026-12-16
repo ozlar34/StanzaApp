@@ -12,12 +12,15 @@ const GLYPH = {
   standing: '<path d="M12 8v6"/>' +
     '<path d="m16 21-.59-1.27A32.6 32.6 0 0 0 12 14a32.6 32.6 0 0 0-3.41 5.73L8 21"/>' +
     '<path d="M5 6s3.5 2 7 2 7-2 7-2"/><circle cx="12" cy="4" r="1" fill="currentColor"/>', // person-standing
+  away: '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/>' +
+    '<path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"/>' +
+    '<path d="M16 17h4"/><path d="M4 13h4"/>', // footprints
   paused: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>', // pause
   off: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>', // power
 };
 
-// The app's palette: indigo = sitting, amber = up. Brightened for a dark key.
-const COLOR = { sitting: "#7F86FF", standing: "#FFA23A", paused: "#9AA0AA", off: "#5C616B" };
+// Indigo = at the desk, amber = break due or away. Brightened for a dark key.
+const COLOR = { sitting: "#7F86FF", standing: "#7F86FF", away: "#FFA23A", paused: "#9AA0AA", off: "#5C616B" };
 const BG = "#0B0C10";
 const RING_R = 64;
 const RING_W = 8;
@@ -40,20 +43,17 @@ function mmss(sec) {
 
 /**
  * @param {object} k
- * @param {"sitting"|"standing"|"paused"|"off"} k.mode  paused: k.under is the paused phase
+ * @param {"sitting"|"standing"|"away"|"paused"|"off"} k.mode
  * @param {number} [k.secondsLeft]  omitted = no digits (static images)
  * @param {number} [k.total]  phase length; ring shows secondsLeft / total
- * @param {number} [k.pulse]  0..1, only for sitting overtime: drives the glow
  */
-function keySvg({ mode, secondsLeft, total, pulse = 0 }) {
+function keySvg({ mode, secondsLeft, total }) {
   const hasTime = typeof secondsLeft === "number";
   const overtime = hasTime && secondsLeft <= 0;
-  // Sitting overtime turns amber and shows the standing figure: "stand up now".
-  const sitOver = mode === "sitting" && overtime;
-  const tint = sitOver ? COLOR.standing : COLOR[mode];
-  const icon = sitOver ? "standing" : mode;
+  const due = (mode === "sitting" || mode === "standing") && overtime;
+  const tint = due ? COLOR.away : COLOR[mode];
 
-  const glowOpacity = sitOver ? 0.30 + 0.40 * pulse : mode === "off" ? 0 : 0.22;
+  const glowOpacity = due ? 0.5 : mode === "off" ? 0 : 0.22;
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">`,
     `<defs><radialGradient id="g" cx="50%" cy="40%" r="62%">` +
@@ -67,7 +67,7 @@ function keySvg({ mode, secondsLeft, total, pulse = 0 }) {
     parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="${RING_W}"/>`);
     // Full ring when there is no time (static image) or in overtime; else the share left.
     const frac = !hasTime || overtime ? 1 : Math.min(1, Math.max(0, secondsLeft / total));
-    const ringOpacity = sitOver ? 0.55 + 0.45 * pulse : mode === "paused" ? 0.6 : 1;
+    const ringOpacity = mode === "paused" ? 0.6 : 1;
     if (frac >= 1) {
       parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="${tint}" stroke-opacity="${ringOpacity.toFixed(3)}" stroke-width="${RING_W}"/>`);
     } else if (frac > 0.004) {
@@ -78,9 +78,9 @@ function keySvg({ mode, secondsLeft, total, pulse = 0 }) {
   }
 
   if (!hasTime) {
-    parts.push(glyph(icon, 72, 72, 48, tint)); // static image: glyph alone, centered
+    parts.push(glyph(mode, 72, 72, 48, tint)); // static image: glyph alone, centered
   } else {
-    parts.push(glyph(icon, 72, 49, 30, tint));
+    parts.push(glyph(mode, 72, 49, 30, tint));
     const text = mmss(secondsLeft);
     // Fit the digits inside the ring: ~0.56 em per character.
     const size = Math.min(34, Math.floor(100 / (0.56 * text.length)));

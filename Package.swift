@@ -10,8 +10,8 @@ let package = Package(
         .executableTarget(
             name: "StandingDeskTimer",
             path: "Sources/StandingDeskTimer",
+            exclude: ["alarm.wav"],
             resources: [
-                .copy("alarm.wav"),
                 .copy("icon.png")
             ]
         )

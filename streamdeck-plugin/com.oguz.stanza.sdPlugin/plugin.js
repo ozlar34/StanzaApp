@@ -11,15 +11,16 @@ const { keySvg } = require("./key-art.js");
 
 const STATE_FILE = path.join(os.homedir(), "Library/Application Support/StandingDeskTimer/state.json");
 const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
-// 4 Hz so the sitting-overtime glow can breathe; the file is ~100 bytes and
-// an image is sent only when it changed (once a second outside that glow).
+// 4 Hz keeps the seconds even; the file is ~200 bytes and an image is sent
+// only when it changed (once a second).
 const POLL_MS = 250;
-const PULSE_PERIOD_MS = 1600;
 // Stanza rewrites state.json every 10 s while running; older than this = not running.
 const STALE_AFTER_S = 30;
 // Swift's JSONEncoder writes Date as seconds since 2001-01-01, not since 1970.
 const APPLE_EPOCH_OFFSET_S = 978307200;
-// Phase lengths, mirrored from TimerEngine.sittingDuration / standingDuration.
+// On disk "sitting" = at the desk and "standing" = away on a break (the names
+// older versions wrote); how you work at the desk is the separate `posture`.
+// Lengths for a file without `intervalSeconds`, mirrored from TimerEngine.
 const TOTAL_S = { sitting: 1500, standing: 300 };
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
@@ -35,15 +36,10 @@ function readStanzaState() {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
     const ageS = Date.now() / 1000 - (s.savedAt + APPLE_EPOCH_OFFSET_S);
     if (!(ageS < STALE_AFTER_S)) return { mode: "off" };
-    const total = TOTAL_S[s.state] ?? TOTAL_S.sitting;
+    const total = s.intervalSeconds ?? TOTAL_S[s.state] ?? TOTAL_S.sitting;
+    const mode = s.state === "standing" ? "away" : s.posture === "standing" ? "standing" : "sitting";
     if (s.wasPaused || !s.isRunning) return { mode: "paused", secondsLeft: s.currentSeconds, total };
-    const secondsLeft = s.currentSeconds - Math.floor(ageS);
-    const mode = s.state === "standing" ? "standing" : "sitting";
-    // Sitting overtime: the key glows until you press it (= switch).
-    const pulse = mode === "sitting" && secondsLeft <= 0
-      ? 0.5 - 0.5 * Math.cos((2 * Math.PI * (Date.now() % PULSE_PERIOD_MS)) / PULSE_PERIOD_MS)
-      : 0;
-    return { mode, secondsLeft, total, pulse: Math.round(pulse * 8) / 8 };
+    return { mode, secondsLeft: s.currentSeconds - Math.floor(ageS), total };
   } catch {
     return { mode: "off" }; // missing or half-written file: neutral, retry next poll
   }
