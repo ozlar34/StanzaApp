@@ -6,15 +6,16 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
-  <img src="docs/panel-light.png" alt="Stanza counting down, offering a walk or a change of position, and paused for Teams">
+  <img src="docs/panel-light.png" alt="Stanza counting down, offering a break or a change of position, and paused for a meeting">
 </picture>
 
 ## A working day
 
-- **At your desk** choose Sitting or Standing. Adjusting your posture before a reminder keeps the countdown. Stanza uses your selection and never measures your posture.
-- **After 25 minutes** choose Take a walk, Stand instead or Sit down. Changing position when a reminder is due starts a fresh 25 minutes. Snooze (5, 10 or 15 min) counts from the moment you click. While the card is up, the screens behind it dim.
-- **When you're busy** the reminder stays up while you're at your desk. Click Snooze, then choose 5, 10 or 15 minutes. Choose Cancel to return to the movement options, or close the reminder with × to dismiss it for that interval. Amber time in the menu bar shows how long you've gone past zero.
-- **On a walk** the meadow keeps moving as the timer counts down five minutes. Reduce Motion keeps the scene still. Return earlier with Back to desk or stay away longer. After five minutes, the next input starts desk time. Closing the card during a walk hides it while the clock continues.
+- **At your desk** choose Stand up or Sit down. Adjusting your posture before a reminder keeps the countdown. Stanza uses your selection and never measures your posture.
+- **After 25 minutes** choose Break, Stand instead or Sit instead. Changing position when a reminder is due starts a fresh 25 minutes. Snooze (5, 10 or 15 min) counts from the moment you click. The full card dims the screens behind it. The compact card leaves them unchanged.
+- **When you're busy** the reminder stays up while you're at your desk. Choose Snooze in either view, then choose 5, 10 or 15 minutes. Cancel returns to the movement options. Closing with × silences this interval. The panel then offers Remind in 5 min or Restart 25 min. A plus sign in the menu bar shows time past zero.
+- **On a break** the meadow keeps moving as the timer counts down five minutes. Reduce Motion keeps the scene still. Return earlier with Back to desk or stay away longer. After five minutes, the next input starts desk time. Closing the card hides it while the clock continues. Choose **⋯ → Show break timer** to bring it back.
+- **Started a break by mistake?** For the first 10 seconds of an early break, Undo break restores the original desk or snooze deadline. A pause, lock, restart or relaunch ends the undo window.
 - **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return. A running walk continues across sleep.
 - **Without locking**, five minutes of inactivity can also count as a break before a reminder appears. Once visible, the reminder stays up through inactivity. Apps keeping the display awake can suppress this check. Quiet reading can look like an absence. Stanza reads an idle counter and cannot tell whether you exercised.
 
@@ -33,9 +34,21 @@ This is an estimate. Device tests can trigger a pause. Browser calls, muted call
 
 ## Controls
 
-Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. Escape closes it. The card leaves keyboard focus with your current application. In the panel, choose **Break** to start five minutes away. Use **⌘1** to start a break or return, **⌘2** to change position when due and **⌘5** to be reminded in five minutes.
+Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. The reminder leaves keyboard focus with your current application. These shortcuts work in the focused panel, and **⋯** shows the available commands.
 
-Open **⋯** for timed pauses, restart, dismiss or hide, sound, login launch, the panel shortcut, and a compact corner card. Sound defaults to the first reminder only. You can silence it or also chime when a walk finishes. Restart resets the current interval and preserves a pause.
+| Shortcut | Action |
+| --- | --- |
+| ⌘1 | Start a break, return to the desk or resume a paused timer |
+| ⌘2 | Change position when due and start 25 minutes |
+| ⌘5 | Snooze a due reminder for five minutes |
+| ⌘P | Pause |
+| ⌘Z | Undo an early break within 10 seconds |
+| ⌘. | Dismiss a reminder, or hide or show the break timer |
+| Escape | Leave the snooze choices or preview, then close the panel |
+
+**⋯ → Reminder style** lets you preview the compact corner card. Style changes apply the next time a card opens. The meadow animates in the panel and full card unless Reduce Motion is enabled.
+
+Open **⋯** for timed pauses, restart, sound, login launch and the panel shortcut. Sound defaults to the first reminder only. You can silence it or also chime when a break finishes. Restart resets the current interval and preserves a pause.
 
 ## Install
 
@@ -58,7 +71,7 @@ ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
   ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
 ```
 
-The key shows posture in indigo, a due reminder or walk in amber, a completed walk in blue and a pause in grey. Press to pause or resume during ordinary work, take a walk when due or return during a break. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
+The key shows posture in indigo, a due reminder or walk in amber, a completed walk in blue and a pause in grey. Press to pause or resume during ordinary work, start a break when due or return during a break. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
 
 Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline four times a second and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
 

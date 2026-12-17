@@ -35,7 +35,7 @@ function glyph(name, cx, cy, size, color) {
     `${GLYPH[name]}</g>`;
 }
 
-/** Unsigned "MM:SS": past zero it counts up, and the tint (not a "+") says so. */
+/** Keep the sign visible even when the key is paused or displayed in grayscale. */
 function mmss(sec) {
   const t = Math.abs(sec);
   if (t >= 3600) return Math.floor(t/3600) + ":" +
@@ -87,7 +87,7 @@ function keySvg({ mode, phase, secondsLeft, total }) {
     } else {
       parts.push(glyph(mode, 72, 49, 30, tint));
     }
-    const text = mmss(secondsLeft);
+    const text = (secondsLeft < 0 ? "+" : "") + mmss(secondsLeft);
     // Fit the digits inside the ring: ~0.56 em per character.
     const size = Math.min(34, Math.floor(100 / (0.56 * text.length)));
     const inkOpacity = mode === "paused" ? 0.6 : 1;

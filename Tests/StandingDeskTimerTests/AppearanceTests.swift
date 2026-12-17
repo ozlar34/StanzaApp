@@ -18,6 +18,34 @@ final class AppearanceTests: XCTestCase {
         XCTAssertTrue(audio.isEmpty)
     }
 
+    @MainActor func testMenuMeadowPlayback() async throws {
+        _ = NSApplication.shared
+        let host = ArrowCursorHostingView(rootView: MenuView(engine: TimerEngine(), preferences: Preferences()))
+        let panel = MenuPanel(contentRect: NSRect(origin: .zero, size: MenuView.size),
+                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func findPlayer(in view: NSView) -> AVPlayer? {
+            if let layer = view.layer as? AVPlayerLayer { return layer.player }
+            for child in view.subviews {
+                if let player = findPlayer(in: child) { return player }
+            }
+            return nil
+        }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertNil(findPlayer(in: host))
+            return
+        }
+        let player = try XCTUnwrap(findPlayer(in: host))
+        for _ in 0..<60 {
+            if player.currentTime().seconds > 0 { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertGreaterThan(player.currentTime().seconds, 0)
+        panel.contentView = nil
+        XCTAssertEqual(player.rate, 0)
+    }
+
     func testSnoozeChoicesResetWhenCardReturns() {
         let model = CardModel()
         model.show(.reminder, seconds: 0)
@@ -50,17 +78,35 @@ final class AppearanceTests: XCTestCase {
         standing.tick()
         let call = timer(176)
         call.setMeeting(true)
+        let overdueCall = timer(1514)
+        overdueCall.setMeeting(true)
+        let timed = timer(450)
+        timed.pause(minutes: 15)
+        let finished = timer(0)
+        finished.takeBreak()
+        now.addTimeInterval(371)
+        finished.tick(idle: 100)
         let walk = timer(0)
         walk.takeBreak()
         now.addTimeInterval(92)
         walk.tick()
         let intro = Preferences()
         intro.welcome = true
+        let dismissed = timer(1570)
+        dismissed.dismiss()
+        let early = timer(1200)
+        early.takeBreak()
+        let choosing = Preferences()
+        choosing.page = .snooze
+        let preview = Preferences()
+        preview.page = .preview
+        let login = Preferences()
+        login.notice = .login
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             let panel = HStack(spacing: 16) {
                 ForEach([working, due, call], id: \.selfID) { engine in
-                    MenuView(engine: engine, preferences: preferences).clipShape(RoundedRectangle(cornerRadius: 12))
+                    MenuView(engine: engine, preferences: preferences).clipShape(RoundedRectangle(cornerRadius: MenuView.cornerRadius, style: .continuous))
                 }
             }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
             try render(panel, "panel-" + suffix)
@@ -70,6 +116,28 @@ final class AppearanceTests: XCTestCase {
                 MenuView(engine: walk, preferences: preferences)
             }.environment(\.colorScheme, scheme)
             try render(extra, "extra-" + suffix)
+            let recovery = HStack(spacing: 16) {
+                MenuView(engine: due, preferences: choosing)
+                MenuView(engine: dismissed, preferences: preferences)
+                MenuView(engine: early, preferences: preferences)
+            }.environment(\.colorScheme, scheme)
+            try render(recovery, "recovery-" + suffix)
+            let settings = HStack(spacing: 16) {
+                MenuView(engine: working, preferences: preview)
+                MenuView(engine: working, preferences: login)
+            }.environment(\.colorScheme, scheme)
+            try render(settings, "settings-" + suffix)
+            let undo = HStack(spacing: 16) {
+                card(early)
+                card(early, compact: true)
+            }.environment(\.colorScheme, scheme)
+            try render(undo, "undo-" + suffix)
+            let overtime = HStack(spacing: 16) {
+                ForEach([timed, overdueCall, finished], id: \.selfID) { engine in
+                    MenuView(engine: engine, preferences: preferences)
+                }
+            }.environment(\.colorScheme, scheme)
+            try render(overtime, "overtime-" + suffix)
             let cards = VStack(spacing: 14) {
                 HStack(spacing: 14) { card(due); card(standing, pickingSnooze: true) }
                 HStack(spacing: 14) { card(walk); card(walk, seconds: -71) }
@@ -88,6 +156,7 @@ final class AppearanceTests: XCTestCase {
         let model = CardModel()
         model.compact = compact
         model.posture = engine.posture
+        model.canUndoBreak = engine.canUndoBreak
         model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
         model.pickingSnooze = pickingSnooze
         return BreakCardView(model: model, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})

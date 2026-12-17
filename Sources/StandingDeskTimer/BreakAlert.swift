@@ -41,6 +41,7 @@ final class BreakAlertController {
 
     private func sync() {
         guard let kind = wanted else { return close() }
+        if model.canUndoBreak != engine.canUndoBreak { model.canUndoBreak = engine.canUndoBreak }
         if model.posture != engine.posture { model.posture = engine.posture }
         if !isShown {
             model.compact = preferences.corner
@@ -190,7 +191,8 @@ final class BreakAlertController {
             },
             onSnooze: { [weak self] minutes in self?.engine.snooze(minutes: minutes) },
             onBack: { [weak self] in self?.engine.backToDesk() },
-            onClose: { [weak self] in self?.engine.dismiss() }
+            onClose: { [weak self] in self?.engine.dismiss() },
+            onUndo: { [weak self] in self?.engine.undoBreak() }
         )
         .shadow(color: .black.opacity(0.24), radius: 10, y: 5)
         .padding(Self.shadowInset))
@@ -213,6 +215,7 @@ final class CardModel: ObservableObject {
     @Published var posture: Posture = .sitting
     @Published var seconds = 0
     @Published var pickingSnooze = false
+    @Published var canUndoBreak = false
 
     func show(_ kind: Kind, seconds: Int) {
         pickingSnooze = false
@@ -239,6 +242,7 @@ struct BreakCardView: View {
     let onSnooze: (_ minutes: Int) -> Void
     let onBack: () -> Void
     let onClose: () -> Void
+    var onUndo: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -287,9 +291,9 @@ struct BreakCardView: View {
                     removal: .opacity.animation(.easeIn(duration: reduceMotion ? 0.05 : 0.11)))
     }
 
-    private var walkButton: some View {
+    private var breakButton: some View {
         Button(action: onBreak) {
-            HStack(spacing: 6) { PostureIcon.away.panelImage; Text("Take a walk") }
+            HStack(spacing: 6) { PostureIcon.away.panelImage; Text("Break") }
         }
     }
 
@@ -297,23 +301,25 @@ struct BreakCardView: View {
         Button(action: onPosture) {
             HStack(spacing: 6) {
                 (model.posture == .sitting ? PostureIcon.standing : .sitting).panelImage
-                Text(model.posture == .sitting ? "Stand instead" : "Sit down")
+                Text(model.posture.alternative)
             }
         }
+        .help("Starts a new 25-minute interval")
+        .accessibilityHint("Starts a new 25-minute interval")
     }
 
     private var meadowContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
-                    .font(.system(size: 35, weight: .bold, design: .rounded))
-                    .tracking(-1.1)
+                    .font(.system(size: 35, weight: .semibold, design: .rounded))
+                    .tracking(-0.45)
                     .accessibilityAddTraits(.isHeader)
                 if complete {
                     Text("Finished " + TimerEngine.ago(model.seconds))
                 } else if onABreak {
                     Text(TimerEngine.clock(model.seconds))
-                        .font(.system(size: 44, weight: .semibold, design: .rounded))
+                        .font(.system(size: 44, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .accessibilityLabel(TimerEngine.spokenTime(model.seconds))
                 } else {
@@ -322,7 +328,7 @@ struct BreakCardView: View {
                         .transition(swap)
                 }
             }
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: 15, weight: .regular))
             .shadow(color: Color(hex: 0x002F37).opacity(0.6), radius: 4, y: 1)
             .padding(.leading, 11)
             .padding(.top, 9)
@@ -330,13 +336,22 @@ struct BreakCardView: View {
             HStack(spacing: 0) {
                 if complete {
                     Label("Move the mouse or type to restart.", systemImage: "keyboard")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 15, weight: .regular))
                         .frame(maxWidth: .infinity)
                 } else if onABreak {
                     Button("Back to desk", action: onBack).buttonStyle(GlassButton(.primary))
+                    if model.canUndoBreak {
+                        Button("Undo break", action: onUndo).buttonStyle(GlassButton(.secondary))
+                            .help("Restore the previous desk countdown")
+                    }
                     Button("Hide timer", action: onClose).buttonStyle(GlassButton(.secondary))
                 } else {
-                    reminderActions
+                    ReminderActions(open: $model.pickingSnooze, onSnooze: onSnooze) {
+                        HStack(spacing: 0) {
+                            breakButton.buttonStyle(GlassButton(.primary))
+                            postureButton.buttonStyle(GlassButton(.secondary))
+                        }
+                    }
                 }
             }
             .frame(height: 44)
@@ -349,55 +364,6 @@ struct BreakCardView: View {
         .animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.22), value: model.pickingSnooze)
     }
 
-    // The right-hand button stays put. A second click in place cancels.
-    @ViewBuilder private var reminderActions: some View {
-        let open = model.pickingSnooze
-        ZStack {
-            if open {
-                HStack(spacing: 6) {
-                    ForEach(TimerEngine.snoozeMinutes, id: \.self) { minutes in
-                        Button { onSnooze(minutes) } label: {
-                            HStack(spacing: 7) {
-                                SnoozeDial(minutes: minutes)
-                                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                    Text("\(minutes)").font(.system(size: 17, weight: .semibold, design: .rounded))
-                                    Text("min").font(.system(size: 12, weight: .medium))
-                                }
-                            }
-                        }
-                        .buttonStyle(GlassButton(.duration))
-                        .accessibilityLabel("Snooze for \(minutes) minutes")
-                    }
-                }
-                .transition(swap)
-            } else {
-                HStack(spacing: 0) {
-                    walkButton.buttonStyle(GlassButton(.primary))
-                    postureButton.buttonStyle(GlassButton(.secondary))
-                }
-                .transition(swap)
-            }
-        }
-        .padding(.trailing, 8)
-        Rectangle().fill(.white.opacity(0.32)).frame(width: 1, height: 24)
-        Button { model.pickingSnooze.toggle() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: open ? "chevron.left" : "clock")
-                Text(open ? "Cancel" : "Snooze")
-                if !open {
-                    Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold))
-                }
-            }
-            .font(.system(size: 13, weight: .medium))
-            .id(open)
-            .transition(swap)
-        }
-        .buttonStyle(GlassButton(.secondary))
-        .frame(width: 116)
-        .padding(.leading, 5)
-        .accessibilityLabel(open ? "Cancel snooze" : "Show snooze choices")
-    }
-
     private var compactContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(headline)
@@ -408,11 +374,11 @@ struct BreakCardView: View {
                     .font(.system(size: 14)).foregroundStyle(theme.secondary)
                     .padding(.top, 5)
                 Label("Move the mouse or type to restart.", systemImage: "keyboard")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14, weight: .regular))
                     .padding(.top, 30)
             } else if onABreak {
                 Text(TimerEngine.clock(model.seconds))
-                    .font(.system(size: 42, weight: .semibold, design: .rounded))
+                    .font(.system(size: 42, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .accessibilityLabel(TimerEngine.spokenTime(model.seconds))
                     .padding(.top, 2)
@@ -422,14 +388,18 @@ struct BreakCardView: View {
                     Button("Hide timer", action: onClose)
                         .buttonStyle(CardButton(theme: theme, loud: false))
                 }
-                .padding(.top, 18)
+                .padding(.top, model.canUndoBreak ? 4 : 18)
+                if model.canUndoBreak {
+                    Button("Undo break", action: onUndo)
+                        .buttonStyle(.plain).foregroundStyle(theme.secondary)
+                        .frame(height: 28).help("Restore the previous desk countdown")
+                }
             } else {
-                Text(model.posture == .sitting ? "Walk for 5 minutes or switch to standing."
-                     : "Walk for 5 minutes or switch to sitting.")
+                Text("Take five minutes to stretch your legs.")
                     .font(.system(size: 14)).foregroundStyle(theme.secondary)
                     .padding(.top, 4)
                 HStack(spacing: 8) {
-                    walkButton.buttonStyle(CardButton(theme: theme, loud: true))
+                    breakButton.buttonStyle(CardButton(theme: theme, loud: true))
                     postureButton.buttonStyle(CardButton(theme: theme, loud: false))
                 }
                 .padding(.top, 20)
@@ -446,7 +416,7 @@ struct BreakCardView: View {
             Button { model.pickingSnooze.toggle() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "clock")
-                    Text("Snooze")
+                    Text(open ? "Cancel" : "Snooze")
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .rotationEffect(.degrees(open ? 90 : 0))
@@ -491,7 +461,8 @@ struct BreakCardView: View {
         .buttonStyle(.plain)
         .padding(4)
         .accessibilityLabel(onABreak ? "Hide break timer" : "Dismiss reminder")
-        .help(onABreak ? "Hide. The break goes on in the menu bar." : "Dismiss")
+        .help(onABreak ? "Hide timer. The break continues in the menu bar." : "Dismiss for this interval. The timer stays overdue.")
+        .accessibilityHint(onABreak ? "The break continues in the menu bar." : "No more prompts this interval. The timer stays overdue.")
     }
 }
 
@@ -505,7 +476,7 @@ private struct CardButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = Capsule()
         configuration.label
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: 14, weight: .medium))
             .foregroundColor(loud ? theme.actionText : theme.text)
             .padding(.horizontal, 14)
             .frame(height: 40)
@@ -517,84 +488,6 @@ private struct CardButton: ButtonStyle {
             .animation(.easeOut(duration: 0.14), value: hovered)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .contentShape(shape)
-            .onHover { hovered = $0 }
-    }
-}
-
-/// A clock face with a highlighted 5, 10 or 15 minute sector.
-private struct SnoozeDial: View {
-    let minutes: Int
-
-    var body: some View {
-        let angle = Angle.degrees(Double(minutes) * 6)
-        ZStack {
-            Circle().strokeBorder(lineWidth: 1.4)
-            Circle().trim(from: 0, to: CGFloat(minutes) / 60)
-                .stroke(lineWidth: 6)
-                .frame(width: 7, height: 7)
-                .rotationEffect(.degrees(-90))
-                .opacity(0.55)
-            ForEach([Angle.zero, angle], id: \.degrees) { rotation in
-                Capsule().frame(width: 1.4, height: 7)
-                    .offset(y: -2.9)
-                    .rotationEffect(rotation)
-            }
-        }
-        .frame(width: 18, height: 18)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct GlassSurface: View {
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    private let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-
-    var body: some View {
-        ZStack {
-            if opaque {
-                shape.fill(Color(hex: 0x284339))
-            } else {
-                shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
-                shape.fill(LinearGradient(colors: [Color(hex: 0xE9FFF3).opacity(0.24),
-                                                   Color(hex: 0x214D38).opacity(0.49)],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0.15)],
-                                              startPoint: .top, endPoint: .bottom))
-        }
-        .shadow(color: Color.black.opacity(0.16), radius: 9, y: 5)
-    }
-}
-
-private struct GlassButton: ButtonStyle {
-    enum Kind { case primary, secondary, duration }
-    let kind: Kind
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hovered = false
-
-    init(_ kind: Kind) { self.kind = kind }
-
-    func makeBody(configuration: Configuration) -> some View {
-        let bright = kind == .primary || (kind == .duration && hovered)
-        let fill = LinearGradient(colors: [Color(hex: 0xFFFEF4), Color(hex: 0xF8EBBB)],
-                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-        configuration.label
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(bright ? Color(hex: 0x162E24) : .white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background {
-                Capsule().fill(.white.opacity(kind == .duration ? 0.13 : (hovered ? 0.14 : 0)))
-                Capsule().fill(fill).opacity(bright ? 1 : 0)
-            }
-            .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.85 : (kind == .secondary ? 0 : 0.25))))
-            .shadow(color: .black.opacity(bright ? 0.12 : 0), radius: 3, y: 1)
-            .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .animation(.easeOut(duration: 0.16), value: hovered)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
             .onHover { hovered = $0 }
     }
 }

@@ -8,6 +8,10 @@ enum SoundChoice: String, CaseIterable {
 }
 
 final class Preferences: ObservableObject {
+    enum PanelPage { case timer, snooze, preview }
+    enum Notice: Equatable {
+        case login, message(String)
+    }
     @Published var sounds = SoundChoice(rawValue: UserDefaults.standard.string(forKey: "sounds") ?? "") ?? .reminders {
         didSet { UserDefaults.standard.set(sounds.rawValue, forKey: "sounds") }
     }
@@ -21,7 +25,8 @@ final class Preferences: ObservableObject {
         didSet { UserDefaults.standard.set(corner, forKey: "cornerCards") }
     }
     @Published var login = SMAppService.mainApp.status == .enabled
-    @Published var notice: String?
+    @Published var notice: Notice?
+    @Published var page: PanelPage = .timer
     @Published var welcome = false
     var updateShortcut: (() -> Void)?
 
@@ -30,8 +35,18 @@ final class Preferences: ObservableObject {
         do {
             if service.status == .enabled { try service.unregister() }
             else { try service.register() }
-            notice = service.status == .requiresApproval ? "Approve Stanza in System Settings → Login Items." : nil
-        } catch { notice = "Check Stanza in System Settings → Login Items." }
+            notice = service.status == .requiresApproval ? .login : nil
+        } catch { notice = .login }
         login = service.status == .enabled
+    }
+
+    func openLoginItems() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+
+    func chooseCorner(_ enabled: Bool, cardVisible: Bool) {
+        guard corner != enabled else { return }
+        corner = enabled
+        if cardVisible { notice = .message("Style changes when the next card opens.") }
     }
 }

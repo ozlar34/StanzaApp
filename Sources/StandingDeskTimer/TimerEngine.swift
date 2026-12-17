@@ -16,6 +16,7 @@ enum Posture: String, Codable, CaseIterable {
     case standing
 
     var title: String { self == .sitting ? "Sitting" : "Standing" }
+    var alternative: String { self == .sitting ? "Stand instead" : "Sit instead" }
 }
 
 enum PauseReason: String, Codable { case manual, timed, meeting, system }
@@ -29,6 +30,19 @@ final class TimerEngine: ObservableObject {
     static let awayThreshold = 300
     private static let legacyReminderDelay = 600
     static let meetingGrace = 60
+    static let meetingCaption = "Paused for a meeting"
+    static let undoSeconds: TimeInterval = 10
+
+    // Keep an early start reversible only during this uninterrupted break.
+    private struct DeskInterval {
+        let deadline: Date
+        let duration: Int
+        let snoozed: Bool
+        let posture: Posture
+        let quietUntil: Date?
+        let expires: Date
+    }
+    private var undoInterval: DeskInterval?
 
     @Published private(set) var state: TimerState = .desk
     @Published private(set) var currentSeconds = deskDuration
@@ -48,7 +62,7 @@ final class TimerEngine: ObservableObject {
     private var quietUntil: Date?
     // Zero is the first reminder, a positive overtime schedules a silent return,
     // and nil means the reminder was dismissed.
-    private var nextReminder: Int? = 0
+    @Published private var nextReminder: Int? = 0
     private let stateFileURL: URL
     var now: () -> Date = Date.init
     var onPhaseDue: (() -> Void)?
@@ -62,22 +76,32 @@ final class TimerEngine: ObservableObject {
     var isRunning: Bool { state != .paused }
     var isOvertime: Bool { currentSeconds <= 0 }
     var isBreakDue: Bool { state == .desk && isOvertime }
+    var reminderDismissed: Bool { isBreakDue && nextReminder == nil }
+    var canUndoBreak: Bool {
+        guard state == .away, let undoInterval else { return false }
+        return now() < undoInterval.expires
+    }
     var formattedTime: String { Self.clock(currentSeconds) }
+    var menuBarTime: String { (currentSeconds < 0 ? "+" : "") + formattedTime }
     var opposite: Posture { posture == .sitting ? .standing : .sitting }
-    var postureAction: String { posture == .sitting ? "Stand instead" : "Sit down" }
+    var postureAction: String {
+        if isBreakDue { return posture.alternative }
+        return posture == .sitting ? "Stand up" : "Sit down"
+    }
     var caption: String {
         switch pauseReason {
-        case .meeting: return "Paused for Teams"
+        case .meeting: return Self.meetingCaption
         case .timed: return "Paused until " + (pausedUntil?.formatted(date: .omitted, time: .shortened) ?? "")
         case .manual, .system: return activeMode == .desk ? "Desk timer paused" : "Break paused"
         case nil: break
         }
         if state == .away { return isOvertime ? "Break complete" : "Break remaining" }
+        if reminderDismissed { return "Reminder dismissed" }
         if isBreakDue { return "Time to move" }
-        return snoozed ? "Reminder in" : "Next movement break in"
+        return snoozed ? "Reminder in" : "Next break in"
     }
 
-    /// Unsigned: past zero the clock counts up, and colour (not a "+") says so.
+    /// Cards use elapsed words after zero. The menu bar adds its own sign.
     static func clock(_ seconds: Int) -> String {
         let t = seconds.magnitude
         if t >= 3600 { return String(format: "%d:%02d:%02d", Int(t/3600), Int(t/60%60), Int(t%60)) }
@@ -102,7 +126,9 @@ final class TimerEngine: ObservableObject {
 
     var statusDescription: String {
         let place = activeMode == .desk ? posture.title : "Away"
-        return "Stanza, \(place), \(caption), \(Self.spokenTime(currentSeconds))"
+        let time = currentSeconds < 0 && activeMode == .desk
+            ? Self.spokenTime(-currentSeconds) + " overdue" : Self.spokenTime(currentSeconds)
+        return "Stanza, \(place), \(caption), \(time)"
     }
 
     func setPosture(_ new: Posture) {
@@ -119,7 +145,40 @@ final class TimerEngine: ObservableObject {
         else { start() }
     }
 
-    func takeBreak() { begin(.away, seconds: Self.awayDuration) }
+    func takeBreak() {
+        guard state == .desk else { return }
+        let date = now()
+        let previous = deadline.flatMap { end in
+            end > date ? DeskInterval(deadline: end, duration: intervalSeconds, snoozed: snoozed,
+                                      posture: posture, quietUntil: quietUntil,
+                                      expires: date.addingTimeInterval(Self.undoSeconds)) : nil
+        }
+        begin(.away, seconds: Self.awayDuration)
+        undoInterval = previous
+    }
+
+    func undoBreak() {
+        guard canUndoBreak, let previous = undoInterval else { return }
+        let remaining = Int(previous.deadline.timeIntervalSince(now()).rounded(.up))
+        state = .desk
+        previousState = .desk
+        breakHidden = false
+        resetClock(remaining)
+        deadline = previous.deadline
+        intervalSeconds = previous.duration
+        posture = previous.posture
+        snoozed = previous.snoozed
+        quietUntil = previous.quietUntil
+        reconcilePause()
+        saveState()
+    }
+
+    func showBreakTimer() {
+        guard state == .away, breakHidden else { return }
+        breakHidden = false
+        saveState()
+    }
+
     func backToDesk() { begin(.desk, seconds: Self.deskDuration) }
 
     private func begin(_ mode: TimerState, seconds: Int, hidden: Bool = false) {
@@ -135,6 +194,7 @@ final class TimerEngine: ObservableObject {
     }
 
     private func resetClock(_ seconds: Int) {
+        undoInterval = nil
         currentSeconds = seconds
         intervalSeconds = seconds
         deadline = isRunning ? now().addingTimeInterval(Double(seconds)) : nil
@@ -171,6 +231,7 @@ final class TimerEngine: ObservableObject {
     }
 
     private func freeze(_ reason: PauseReason) {
+        undoInterval = nil
         if isRunning {
             if let deadline { currentSeconds = Int(deadline.timeIntervalSince(now()).rounded(.up)) }
             previousState = state
@@ -201,6 +262,7 @@ final class TimerEngine: ObservableObject {
 
     func systemPause(idleSeconds: TimeInterval = 0) {
         guard systemPausedAt == nil else { return }
+        undoInterval = nil
         let prior = min(max(0, idleSeconds), max(0, now().timeIntervalSince(idleSince)))
         systemPausedAt = now().addingTimeInterval(isRunning ? -prior : 0)
         reconcilePause()

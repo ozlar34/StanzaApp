@@ -28,6 +28,15 @@ struct MeadowBackground: View {
                 .init(color: Color(hex: 0x082A39).opacity(0.43), location: 0.49),
                 .init(color: .clear, location: 0.66)
             ], startPoint: .topLeading, endPoint: UnitPoint(x: 0.98, y: 1.14))
+            // Protect the subtitle from the sun while keeping the right edge bright.
+            LinearGradient(stops: [
+                .init(color: Color(hex: 0x082531).opacity(0.10), location: 0),
+                .init(color: Color(hex: 0x082531).opacity(0.53), location: 0.55),
+                .init(color: .clear, location: 0.79)
+            ], startPoint: .leading, endPoint: .trailing)
+            .mask(LinearGradient(stops: [.init(color: .white, location: 0.40),
+                                         .init(color: .clear, location: 0.69)],
+                                 startPoint: .top, endPoint: .bottom))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

@@ -34,7 +34,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 Chime.play()
             }
         }
-        engine.onSaveFailure = { [weak self] in self?.preferences.notice = "Couldn’t load or save timer state." }
+        engine.onSaveFailure = { [weak self] in self?.preferences.notice = .message("Couldn’t load or save timer state.") }
         let firstLaunch = !FileManager.default.fileExists(atPath: TimerEngine.defaultStateFileURL.path)
         engine.restoreState()
         setupStatusItem()
@@ -206,7 +206,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
               RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef) == noErr else {
             removeShortcut()
             preferences.shortcut = false
-            preferences.notice = "⌃⇧⌘S unavailable. Shortcut disabled."
+            preferences.notice = .message("⌃⇧⌘S unavailable. Shortcut disabled.")
             return
         }
     }
@@ -246,8 +246,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             lastAnnouncement = announcement
         }
 
-        // 3. Countdown title. Past 00:00 the clock counts up unsigned, in
-        // amber and bolder, so a missed reminder still shows at a glance.
+        // The + sign also distinguishes overtime without color.
         let past = engine.isRunning && engine.isOvertime
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: past ? .semibold : .regular),
@@ -256,7 +255,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if past {
             attributes[.foregroundColor] = NSColor.systemOrange
         }
-        button.attributedTitle = NSAttributedString(string: engine.formattedTime, attributes: attributes)
+        button.attributedTitle = NSAttributedString(string: engine.menuBarTime, attributes: attributes)
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -289,6 +288,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard let buttonFrameOnScreen = statusButtonFrame else { return }
 
         preferences.login = SMAppService.mainApp.status == .enabled
+        if preferences.login && preferences.notice == .login { preferences.notice = nil }
         let panel: NSPanel
         if let existing = menuPanel {
             panel = existing
@@ -300,7 +300,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 defer: false
             )
             panel.isFloatingPanel = true
-            panel.level = .statusBar
+            // A corner reminder can appear directly beneath the status item.
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
             panel.hidesOnDeactivate = false
             panel.isMovable = false
             panel.backgroundColor = .clear
@@ -308,18 +309,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.acceptsMouseMovedEvents = true
 
-            // Use a subclassed hosting view that forces the arrow cursor.
-            // Default NSHostingView sets I-beam cursor rects around SwiftUI
-            // Text views — misleading here since no text is selectable.
-            let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: preferences))
-            hostingView.frame = NSRect(origin: .zero, size: MenuView.size)
-            hostingView.wantsLayer = true
-            hostingView.layer?.cornerRadius = 10
-            hostingView.layer?.masksToBounds = true
-            panel.contentView = hostingView
-
             menuPanel = panel
         }
+
+        // Use a subclassed hosting view that forces the arrow cursor.
+        // Default NSHostingView sets I-beam cursor rects around SwiftUI
+        // Text views — misleading here since no text is selectable.
+        let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: preferences))
+        hostingView.frame = NSRect(origin: .zero, size: MenuView.size)
+        hostingView.wantsLayer = true
+        hostingView.layer?.cornerRadius = MenuView.cornerRadius
+        hostingView.layer?.cornerCurve = .continuous
+        hostingView.layer?.masksToBounds = true
+        panel.contentView = hostingView
 
         let panelSize = MenuView.size
         let buttonCenterX = buttonFrameOnScreen.midX
@@ -359,18 +361,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Dismiss on Esc. Local monitor (inside the panel) — returning nil
-        // swallows the keystroke so Esc doesn't leak to other responders.
+        // Only handle keys in the focused dropdown. The reminder never takes focus.
         if menuPanelKeyMonitor == nil {
             menuPanelKeyMonitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.keyDown]
             ) { [weak self] event in
-                guard event.window === self?.menuPanel else { return event }
-                if event.keyCode == 53 {  // Esc
-                    self?.closeMenuPanel()
-                    return nil
-                }
-                return event
+                guard let self, let panel = self.menuPanel, event.window === panel else { return event }
+                let handled = PanelCommand.handle(event, engine: self.engine, preferences: self.preferences,
+                                                  close: self.closeMenuPanel)
+                return handled ? nil : event
             }
         }
 
@@ -392,7 +391,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func closeMenuPanel() {
         preferences.welcome = false
+        preferences.page = .timer
         menuPanel?.orderOut(nil)
+        // Detach the meadow player even though we reuse the panel.
+        menuPanel?.contentView = nil
         if let monitor = menuPanelCloseMonitor {
             NSEvent.removeMonitor(monitor)
             menuPanelCloseMonitor = nil

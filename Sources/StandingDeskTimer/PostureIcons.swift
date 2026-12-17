@@ -42,7 +42,7 @@ enum PostureIcon: CaseIterable {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = meeting ? "Paused for Teams" : paused ? "Paused, " + title : title
+        image.accessibilityDescription = meeting ? TimerEngine.meetingCaption : paused ? "Paused, " + title : title
         return image
     }
 

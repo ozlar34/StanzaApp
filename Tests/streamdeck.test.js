@@ -33,6 +33,8 @@ test("pause retains posture and away is distinct",()=>{
 });
 test("time format and completed break color",()=>{
   const svg=keySvg({mode:"away",secondsLeft:-3723,total:300});
-  assert.match(svg,/>1:02:03</);
+  assert.match(svg,/>\+1:02:03</);
   assert.match(svg,/#9AB5FF/);
+  assert.match(keySvg({mode:"sitting",secondsLeft:-120,total:1500}),/>\+02:00</);
+  assert.match(keySvg({mode:"sitting",secondsLeft:120,total:1500}),/>02:00</);
 });

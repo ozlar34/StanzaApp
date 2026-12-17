@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 @testable import StandingDeskTimer
 
 final class TimerTests: XCTestCase {
@@ -276,6 +277,181 @@ final class TimerTests: XCTestCase {
         engine.start()
         advance(2)
         XCTAssertEqual(engine.currentSeconds, 1498)
+    }
+
+    func testEarlyBreakUndoRestoresDeadlineAndPosture() {
+        advance(1200)
+        engine.setPosture(.standing)
+        let deadline = engine.deadline
+        engine.takeBreak()
+        advance(1)
+        XCTAssertTrue(engine.canUndoBreak)
+        engine.undoBreak()
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertEqual(engine.deadline, deadline)
+        XCTAssertEqual(engine.currentSeconds, 299)
+        XCTAssertFalse(engine.canUndoBreak)
+        reload()
+        XCTAssertEqual(engine.currentSeconds, 299)
+    }
+
+    func testUndoFromSnoozePreservesOriginalDueTime() {
+        advance(1501)
+        engine.snooze(minutes: 10)
+        advance(598)
+        engine.takeBreak()
+        advance(4)
+        engine.undoBreak()
+        XCTAssertEqual(engine.intervalSeconds, 600)
+        XCTAssertTrue(engine.snoozed)
+        XCTAssertEqual(engine.currentSeconds, -2)
+        var chimes = 0
+        engine.onPhaseDue = { chimes += 1 }
+        advance(1)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(chimes, 1)
+    }
+
+    func testUndoExpiresAndDoesNotInterruptOtherPhases() {
+        engine.takeBreak()
+        advance(TimerEngine.undoSeconds)
+        engine.undoBreak()
+        XCTAssertEqual(engine.state, .away)
+        engine.backToDesk()
+        engine.takeBreak()
+        engine.restartTimer()
+        XCTAssertFalse(engine.canUndoBreak)
+        engine.backToDesk()
+        engine.takeBreak()
+        engine.setMeeting(true)
+        engine.undoBreak()
+        XCTAssertEqual(engine.pauseReason, .meeting)
+        engine.setMeeting(false)
+        XCTAssertFalse(engine.canUndoBreak)
+        engine.backToDesk()
+        advance(1500)
+        engine.takeBreak()
+        XCTAssertFalse(engine.canUndoBreak)
+        engine.backToDesk()
+        advance(310, idle: 310)
+        XCTAssertFalse(engine.canUndoBreak)
+    }
+
+    func testShowHiddenTimerKeepsDeadlineAndRespectsMeetings() {
+        engine.takeBreak()
+        let deadline = engine.deadline
+        engine.dismiss()
+        advance(22)
+        engine.showBreakTimer()
+        XCTAssertFalse(engine.breakHidden)
+        XCTAssertEqual(engine.deadline, deadline)
+        reload()
+        XCTAssertFalse(engine.breakHidden)
+        engine.dismiss()
+        engine.setMeeting(true)
+        engine.showBreakTimer()
+        XCTAssertTrue(engine.breakHidden)
+        engine.setMeeting(false)
+        engine.showBreakTimer()
+        XCTAssertFalse(engine.breakHidden)
+        XCTAssertEqual(engine.currentSeconds, 278)
+    }
+
+    func testDismissedReminderCanBeSnoozedOrRestarted() {
+        advance(1501)
+        engine.dismiss()
+        reload()
+        XCTAssertTrue(engine.reminderDismissed)
+        XCTAssertEqual(engine.caption, "Reminder dismissed")
+        engine.snooze()
+        XCTAssertFalse(engine.reminderDismissed)
+        advance(300)
+        XCTAssertTrue(engine.reminderVisible)
+        engine.dismiss()
+        engine.restartTimer()
+        XCTAssertFalse(engine.reminderDismissed)
+        XCTAssertEqual(engine.currentSeconds, 1500)
+        advance(1500)
+        XCTAssertTrue(engine.reminderVisible)
+    }
+
+    func testOvertimeSignAndSpokenState() {
+        advance(1380)
+        XCTAssertEqual(engine.menuBarTime, "02:00")
+        advance(240)
+        XCTAssertEqual(engine.menuBarTime, "+02:00")
+        XCTAssertTrue(engine.statusDescription.contains("overdue"))
+        advance(3479)
+        XCTAssertEqual(engine.menuBarTime, "+59:59")
+        advance(1)
+        XCTAssertEqual(engine.menuBarTime, "+1:00:00")
+        engine.takeBreak()
+        advance(360, idle: 80)
+        XCTAssertEqual(engine.menuBarTime, "+01:00")
+        XCTAssertTrue(engine.statusDescription.contains("elapsed"))
+    }
+
+    func testPanelCommandsFollowState() throws {
+        func run(_ key: String) throws {
+            let commands = PanelCommand.available(for: engine)
+            XCTAssertEqual(Set(commands.map(\.key)).count, commands.count)
+            try XCTUnwrap(commands.first { $0.key == key }).perform()
+        }
+        try run("1")
+        try run(".")
+        XCTAssertTrue(engine.breakHidden)
+        try run(".")
+        XCTAssertFalse(engine.breakHidden)
+        try run("z")
+        XCTAssertEqual(engine.state, .desk)
+        try run("p")
+        XCTAssertEqual(engine.pauseReason, .manual)
+        try run("1")
+        advance(1500)
+        try run(".")
+        XCTAssertTrue(engine.reminderDismissed)
+        try run("5")
+        XCTAssertEqual(engine.currentSeconds, 300)
+        advance(300)
+        try run("2")
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertEqual(engine.postureAction, "Sit down")
+        advance(1500)
+        XCTAssertEqual(engine.postureAction, "Sit instead")
+    }
+
+    @MainActor func testPanelKeysCancelBeforeClosingAndIgnoreRepeatedCommands() throws {
+        let preferences = Preferences()
+        var closed = false
+        func press(_ key: String, flags: NSEvent.ModifierFlags = .command, repeating: Bool = false) throws -> Bool {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key,
+                isARepeat: repeating, keyCode: key == "\u{1B}" ? 53 : 0))
+            return PanelCommand.handle(event, engine: engine, preferences: preferences) { closed = true }
+        }
+        advance(1501)
+        preferences.page = .snooze
+        XCTAssertTrue(try press("\u{1B}", flags: []))
+        XCTAssertEqual(preferences.page, .timer)
+        XCTAssertFalse(closed)
+        XCTAssertTrue(try press("\u{1B}", flags: [], repeating: true))
+        XCTAssertFalse(closed)
+        preferences.page = .preview
+        XCTAssertFalse(try press("1"))
+        XCTAssertTrue(try press("\u{1B}", flags: []))
+        XCTAssertFalse(try press("5", flags: []))
+        XCTAssertFalse(try press("5", flags: [.command, .shift]))
+        preferences.page = .snooze
+        XCTAssertTrue(try press("5"))
+        XCTAssertEqual(preferences.page, .timer)
+        XCTAssertEqual(engine.currentSeconds, 300)
+        XCTAssertTrue(try press("1"))
+        XCTAssertTrue(try press("1", repeating: true))
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertTrue(try press("\u{1B}", flags: []))
+        XCTAssertTrue(closed)
     }
 
     func testStateErrorRecovery() throws {
