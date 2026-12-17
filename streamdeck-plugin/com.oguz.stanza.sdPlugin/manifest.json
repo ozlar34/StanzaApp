@@ -13,7 +13,7 @@
   },
   "SDKVersion": 2,
   "Software": {
-    "MinimumVersion": "6.5"
+    "MinimumVersion": "7.1"
   },
   "OS": [
     {
@@ -24,7 +24,7 @@
   "Actions": [
     {
       "UUID": "com.oguz.stanza.status",
-      "Name": "Sit/Stand Status",
+      "Name": "Movement Timer",
       "Tooltip": "Sitting, standing or away, with a time-left ring. Press to pause or resume; when a break is due, press to take it; when away, press when you are back.",
       "Icon": "imgs/action",
       "SupportedInMultiActions": false,

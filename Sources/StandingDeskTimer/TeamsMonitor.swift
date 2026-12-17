@@ -1,0 +1,54 @@
+import AppKit
+import CoreAudio
+
+/// Read input activity flags only. No audio streams, window titles, or calendar access.
+/// Release slowly so a short change of input device doesn't end a meeting.
+struct TeamsMonitor {
+    private var lastActive: Date?
+
+    mutating func update(inputActive: Bool, now: Date) -> Bool {
+        if inputActive { lastActive = now }
+        return lastActive.map { now.timeIntervalSince($0) < 15 } ?? false
+    }
+
+    static func isTeams(_ id: String) -> Bool {
+        let lower = id.lowercased()
+        return ["com.microsoft.teams", "com.microsoft.teams2"].contains {
+            lower == $0 || lower.hasPrefix($0 + ".")
+        }
+    }
+
+    static func hasInput() -> Bool {
+        guard #available(macOS 14.2, *) else { return false }
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var list = address(kAudioHardwarePropertyProcessObjectList)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &size) == noErr, size > 0 else { return false }
+        var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &list, 0, nil, &size, &objects) == noErr else { return false }
+        for object in objects {
+            var active = address(kAudioProcessPropertyIsRunningInput)
+            var running: UInt32 = 0
+            var bytes = UInt32(MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(object, &active, 0, nil, &bytes, &running) == noErr,
+                  running != 0 else { continue }
+            var bundle = address(kAudioProcessPropertyBundleID)
+            var id: Unmanaged<CFString>?
+            bytes = UInt32(MemoryLayout.size(ofValue: id))
+            if AudioObjectGetPropertyData(object, &bundle, 0, nil, &bytes, &id) == noErr,
+               let name = id?.takeRetainedValue(), isTeams(name as String) { return true }
+            var pid: pid_t = 0
+            var process = address(kAudioProcessPropertyPID)
+            bytes = UInt32(MemoryLayout.size(ofValue: pid))
+            if AudioObjectGetPropertyData(object, &process, 0, nil, &bytes, &pid) == noErr,
+               let path = NSRunningApplication(processIdentifier: pid)?.executableURL?.path,
+               path.contains("/Microsoft Teams.app/Contents/") { return true }
+        }
+        return false
+    }
+
+    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain)
+    }
+}

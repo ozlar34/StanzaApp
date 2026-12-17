@@ -35,11 +35,14 @@ function readStanzaState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
     const ageS = Date.now() / 1000 - (s.savedAt + APPLE_EPOCH_OFFSET_S);
-    if (!(ageS < STALE_AFTER_S)) return { mode: "off" };
+    if (s.appRunning === false || !(ageS < STALE_AFTER_S)) return { mode: "off" };
     const total = s.intervalSeconds ?? TOTAL_S[s.state] ?? TOTAL_S.sitting;
     const mode = s.state === "standing" ? "away" : s.posture === "standing" ? "standing" : "sitting";
-    if (s.wasPaused || !s.isRunning) return { mode: "paused", secondsLeft: s.currentSeconds, total };
-    return { mode, secondsLeft: s.currentSeconds - Math.floor(ageS), total };
+    if (s.wasPaused || !s.isRunning) return { mode: "paused", phase: mode, secondsLeft: s.currentSeconds, total };
+    const secondsLeft = typeof s.deadline === "number"
+      ? Math.ceil(s.deadline + APPLE_EPOCH_OFFSET_S - Date.now() / 1000)
+      : s.currentSeconds - Math.floor(ageS);
+    return { mode, secondsLeft, total };
   } catch {
     return { mode: "off" }; // missing or half-written file: neutral, retry next poll
   }
@@ -63,7 +66,7 @@ function onKeyDown(context) {
   if (readStanzaState().mode === "off") {
     execFile("open", ["-b", STANZA_BUNDLE_ID], done); // not running: launch it
   } else {
-    // Distributed notification that Stanza observes; same as its pause/resume hotkey.
+    // Distributed notification that Stanza observes; contextual action independent of panel shortcut.
     const jxa = 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter' +
       '.postNotificationNameObjectUserInfoDeliverImmediately("com.oguz.stanza.toggle", $(), $(), true); ""';
     execFile("osascript", ["-l", "JavaScript", "-e", jxa], done);

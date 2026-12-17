@@ -33,13 +33,9 @@ mkdir -p "$RESOURCES_DIR"
 # Copy binary
 cp "$BINARY" "$MACOS_DIR/StandingDeskTimer"
 
-# Copy resource bundle if present (must live directly under Contents/, not Contents/Resources/,
-# so Bundle.main-based lookup in NotificationManager finds it at:
-#   <app>/Contents/StandingDeskTimer_StandingDeskTimer.bundle
+# Bundle.module looks for the SwiftPM bundle in the app's Resources directory.
 RESOURCE_BUNDLE=".build/release/StandingDeskTimer_StandingDeskTimer.bundle"
-if [ -d "$RESOURCE_BUNDLE" ]; then
-    cp -r "$RESOURCE_BUNDLE" "$APP_DIR/Contents/"
-fi
+cp -r "$RESOURCE_BUNDLE" "$RESOURCES_DIR/"
 
 # Generate .icns from icon.png
 ICON_SRC="Sources/StandingDeskTimer/icon.png"

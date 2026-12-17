@@ -35,10 +35,12 @@ function glyph(name, cx, cy, size, color) {
     `${GLYPH[name]}</g>`;
 }
 
-/** Negative seconds = overtime: "+MM:SS". */
+/** Unsigned "MM:SS": past zero it counts up, and the tint (not a "+") says so. */
 function mmss(sec) {
   const t = Math.abs(sec);
-  return `${sec < 0 ? "+" : ""}${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+  if (t >= 3600) return Math.floor(t/3600) + ":" +
+    String(Math.floor(t/60)%60).padStart(2, "0") + ":" + String(t%60).padStart(2, "0");
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
 /**
@@ -47,11 +49,11 @@ function mmss(sec) {
  * @param {number} [k.secondsLeft]  omitted = no digits (static images)
  * @param {number} [k.total]  phase length; ring shows secondsLeft / total
  */
-function keySvg({ mode, secondsLeft, total }) {
+function keySvg({ mode, phase, secondsLeft, total }) {
   const hasTime = typeof secondsLeft === "number";
   const overtime = hasTime && secondsLeft <= 0;
   const due = (mode === "sitting" || mode === "standing") && overtime;
-  const tint = due ? COLOR.away : COLOR[mode];
+  const tint = due ? COLOR.away : mode === "away" && overtime ? "#9AB5FF" : COLOR[mode];
 
   const glowOpacity = due ? 0.5 : mode === "off" ? 0 : 0.22;
   const parts = [
@@ -80,7 +82,11 @@ function keySvg({ mode, secondsLeft, total }) {
   if (!hasTime) {
     parts.push(glyph(mode, 72, 72, 48, tint)); // static image: glyph alone, centered
   } else {
-    parts.push(glyph(mode, 72, 49, 30, tint));
+    if (mode === "paused" && phase) {
+      parts.push(glyph("paused", 54, 49, 26, tint), glyph(phase, 89, 49, 26, tint));
+    } else {
+      parts.push(glyph(mode, 72, 49, 30, tint));
+    }
     const text = mmss(secondsLeft);
     // Fit the digits inside the ring: ~0.56 em per character.
     const size = Math.min(34, Math.floor(100 / (0.56 * text.length)));

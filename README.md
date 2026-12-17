@@ -1,115 +1,74 @@
-![StanzaApp — menu-bar timer for sit / stand desk cycles](docs/banner.png)
+# Stanza
 
-# StanzaApp
+![License MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+Stanza is a native macOS menu bar companion that reminds you to move during desk work. Take a short walk, change position or finish what you're doing. The clock keeps running without a score or a daily target.
 
-A native macOS menu-bar timer for sit/stand desk cycles. SwiftUI + Swift Package Manager, no Xcode project, no Developer account required.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
+  <img src="docs/panel-light.png" alt="Stanza counting down, offering a walk or a change of position, and paused for Teams">
+</picture>
 
-Named **Stanza** — a timed interval, like a stanza of verse.
+## A working day
 
-Built with [Claude Code](https://claude.ai/code).
+- **At your desk** choose Sitting or Standing. Adjusting your posture before a reminder keeps the countdown. Stanza uses your selection and never measures your posture.
+- **After 25 minutes** choose Take a walk, Stand instead or Sit down. Changing position when a reminder is due starts a fresh 25 minutes. Snooze (5, 10 or 15 min) counts from the moment you click. While the card is up, the screens behind it dim.
+- **When you're busy** the reminder stays up while you're at your desk. Click Snooze, then choose 5, 10 or 15 minutes. Choose Cancel to return to the movement options, or close the reminder with × to dismiss it for that interval. Amber time in the menu bar shows how long you've gone past zero.
+- **On a walk** the meadow keeps moving as the timer counts down five minutes. Reduce Motion keeps the scene still. Return earlier with Back to desk or stay away longer. After five minutes, the next input starts desk time. Closing the card during a walk hides it while the clock continues.
+- **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return. A running walk continues across sleep.
+- **Without locking**, five minutes of inactivity can also count as a break before a reminder appears. Once visible, the reminder stays up through inactivity. Apps keeping the display awake can suppress this check. Quiet reading can look like an absence. Stanza reads an idle counter and cannot tell whether you exercised.
 
-![Menu bar and popover](docs/menubar.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
+  <img src="docs/card-light.png" alt="Wildflower Meadow showing sitting and standing reminders, a break countdown and a completed break">
+</picture>
 
-Work sitting or standing, take five minutes away when you can, and Stanza reminds you again in 25 minutes.
+## Meetings and presentations
 
-## How it works
+On macOS 14.2 or newer, Stanza checks for active audio input from the Microsoft Teams desktop app. It reads Core Audio activity flags and process identifiers locally. It never records audio or accesses your calendar. Opening Teams alone does not pause the clock.
 
-- **At the desk, 25 minutes.** Pick **Sitting** or **Standing**; switching never touches the timer.
-- **Away, 5 minutes.** Press **Take a break** and leave the desk. Once the time is up, your first key press or mouse move starts the next 25 minutes.
-- **One clock.** The menu bar, panel, card and Stream Deck key show the same time: what is left, then `+` the time past zero. Nothing switches while you work, so a meeting can run long; take the break after it.
-- It keeps the 25/5 rhythm of Pomodoro and leaves out the sets, long breaks and scores.
+While a call is detected, Stanza freezes the timer and suppresses cards and chimes. After 15 seconds without the signal it resumes, with a minute of grace before a desk reminder. **Resume now** overrides the current detected call. You can turn detection off in the ⋯ menu.
 
-## Requirements
+This is an estimate. Device tests can trigger a pause. Browser calls, muted calls and listen-only meetings may go undetected. **Cards can appear in screen sharing or recordings.** Before a presentation or when detection isn't available, use **⋯ → Pause for…** and choose 15, 30 or 60 minutes. An indefinite manual pause survives relaunch and stays paused until you resume.
 
-- macOS 13 (Ventura) or newer
-- Xcode Command Line Tools (`xcode-select --install`)
-- Apple Silicon or Intel Mac
+## Controls
 
-## Installation
+Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. Escape closes it. The card leaves keyboard focus with your current application. In the panel, choose **Break** to start five minutes away. Use **⌘1** to start a break or return, **⌘2** to change position when due and **⌘5** to be reminded in five minutes.
 
-```bash
+Open **⋯** for timed pauses, restart, dismiss or hide, sound, login launch, the panel shortcut, and a compact corner card. Sound defaults to the first reminder only. You can silence it or also chime when a walk finishes. Restart resets the current interval and preserves a pause.
+
+## Install
+
+Requires macOS 13 or later and Swift 5.9 or later. Install Xcode Command Line Tools with `xcode-select --install` if needed.
+
+```sh
 git clone https://github.com/ozlar34/StanzaApp.git
 cd StanzaApp
 ./build-and-run.sh
 ```
 
-The script will:
-1. Build in Release mode via `swift build -c release`
-2. Package as a minimal `.app` bundle at `/Applications/Stanza.app`
-3. Ad-hoc code sign (works without a paid Developer account)
-4. Launch the app
+The script builds a release binary, replaces the existing app in `/Applications/Stanza.app`, signs it locally and relaunches it. For a build without installation, use `swift build -c release`.
 
-## Usage
+## Optional Stream Deck key
 
-- **Menu bar:** a sitting, standing or walking figure and the time. The time turns amber when a break is due; a pause glyph shows when paused.
-- **Click it** for the panel: the Sitting | Standing switch, the time, Pause and **Take a break** / **Back to desk**. When a break is due, **+5 min** reminds you again in five minutes. The **⋯** menu holds Restart timer, Pause and Quit.
-- **Hotkey** `⌃⇧⌘S`: takes a due break, comes back from a break, otherwise pauses or resumes.
+Requires Stream Deck 7.1 or later with Node.js 24 support. From the project root, link the plugin and restart Stream Deck, then add **Stanza → Movement Timer**.
 
-## Stream Deck Key (optional)
-
-`streamdeck-plugin/com.oguz.stanza.sdPlugin` is a small Stream Deck plugin. Its key shows Stanza's live mode, a ring with the share of the phase left, and the time left (`MM:SS`). A press toggles pause/resume.
-
-| Key | Meaning |
-|-----|---------|
-| Armchair or standing figure, indigo ring | At the desk; the ring empties as the time runs |
-| The same figure, full amber ring, `+MM:SS` | A break is due; press to take it |
-| Footprints, amber ring | Away; press when you are back |
-| Pause bars, grey ring, dimmed digits | Paused |
-| Power symbol, no ring | Stanza not running (no fresh `state.json`); press to launch it |
-
-How it works:
-- The plugin reads `state.json` 4 times a second and draws the key as an SVG image (`key-art.js`), sent with `setImage`; an image is sent only when it changed. Stanza writes it every 10 seconds, and on every change you make. A file older than 30 seconds means Stanza is not running.
-- The countdown is derived from the last save (`currentSeconds` minus the seconds since `savedAt`), so Stanza does not need to write the file every second.
-- A key press posts the distributed notification `com.oguz.stanza.toggle`. Stanza observes it and does what the global hotkey does (take a due break, come back from a break, otherwise pause or resume). This needs no Accessibility permission.
-- Plain Node.js (Stream Deck's bundled runtime), no npm dependencies, no build step.
-
-Install (Stream Deck 6.5+):
-```bash
+```sh
 ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
   ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
 ```
-Restart Stream Deck, then drag **Stanza → Sit/Stand Status** onto a key. Regenerate the static images (shown until the plugin connects) with `node Scripts/generate-streamdeck-icons.js`. Icons: [Lucide](https://lucide.dev) (ISC).
 
-## When time runs out
+The key shows posture in indigo, a due reminder or walk in amber, a completed walk in blue and a pause in grey. Press to pause or resume during ordinary work, take a walk when due or return during a break. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
 
-- **Break due:** one soft chime, and a card fades in at the center of the screen with **Take a break** and **Remind in 5 min**. It leaves by itself after 20 seconds (later if the pointer is on it) and does not come back for that break; the menu bar counts on in amber.
-- **On a break:** the card stays with the countdown while the sun sets. The X hides it; the break goes on in the menu bar.
-- **Break over:** the same chime; the card turns to twilight and waits for you.
+Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline four times a second and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
 
-The card never takes keyboard focus, shows over full-screen apps, and is left out of screen sharing. Panel and card follow the system's light or dark mode, and Reduce Motion keeps the sun still.
+## Development
 
-## State Persistence
+Run `swift test` with Xcode selected and `node --test Tests/streamdeck.test.js` for the optional plugin. To render the SwiftUI previews locally, run the following commands.
 
-Timer state is saved to:
-```
-~/Library/Application Support/StandingDeskTimer/state.json
+```sh
+mkdir -p .build/previews
+STANZA_PREVIEWS="$PWD/.build/previews" swift test --filter AppearanceTests
 ```
 
-When you reopen the app, it carries on from the saved state, unless you paused it yourself. In this file `"state": "standing"` means away on a break, the name older versions used; sitting or standing at the desk is `posture`.
-
-**Leaving without telling Stanza:**
-- Locked or asleep for under 5 minutes: desk time freezes and goes on. 5 minutes or more counts as a break, so a fresh 25 minutes starts. A running break goes on by the wall clock.
-- Not locked, no keyboard or mouse input for 5 minutes: counts as a break too, without a card or sound. While a video plays (any app that keeps the display awake), this check is skipped. It needs no extra permission.
-- A timer you paused yourself stays paused.
-
-## Known Limitations
-
-- Requires macOS 13+
-- No duration customization UI yet (edit the constants in `TimerEngine.swift`)
-
-## Future Ideas
-
-- Settings popover: adjust sit/stand durations
-- Smart desk API integration (auto-detect desk position)
-- Custom alarm sound support
-
-## Build Only (no launch)
-
-```bash
-cd StanzaApp
-swift build -c release
-```
-
-Binary at: `.build/release/StandingDeskTimer`
+Stanza takes its name from an interval of verse. Built with SwiftUI and Swift Package Manager, with help from Claude Code and Codex.
