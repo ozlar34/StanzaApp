@@ -8,7 +8,7 @@ enum SoundChoice: String, CaseIterable {
 }
 
 final class Preferences: ObservableObject {
-    enum PanelPage { case timer, snooze, preview }
+    enum PanelPage { case timer, snooze, preview, welcome, setup }
     enum Notice: Equatable {
         case login, message(String)
     }
@@ -27,7 +27,6 @@ final class Preferences: ObservableObject {
     @Published var login = SMAppService.mainApp.status == .enabled
     @Published var notice: Notice?
     @Published var page: PanelPage = .timer
-    @Published var welcome = false
     var updateShortcut: (() -> Void)?
 
     func toggleLogin() {

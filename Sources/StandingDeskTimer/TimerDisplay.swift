@@ -1,0 +1,56 @@
+import Foundation
+
+/// Labels shared by the panel, reminder card, and menu bar.
+extension TimerEngine {
+    var formattedTime: String { Self.clock(currentSeconds) }
+    var menuBarTime: String { (currentSeconds < 0 ? "+" : "") + formattedTime }
+    var remainingFraction: Double {
+        min(1, max(0, Double(currentSeconds) / Double(intervalSeconds)))
+    }
+    var postureAction: String {
+        if isBreakDue { return posture.alternative }
+        return posture == .sitting ? "Stand up" : "Sit down"
+    }
+    var caption: String {
+        switch pauseReason {
+        case .meeting: return Self.meetingCaption
+        case .timed: return "Paused until " + (pausedUntil?.formatted(date: .omitted, time: .shortened) ?? "")
+        case .manual, .system: return activeMode == .desk ? "Desk timer paused" : "Break paused"
+        case nil: break
+        }
+        if state == .away { return isOvertime ? "Break complete" : "Break remaining" }
+        if reminderDismissed { return "Reminder dismissed" }
+        if isBreakDue { return "Time to move" }
+        return snoozed ? "Reminder in" : "Next break in"
+    }
+
+    /// Cards use elapsed words after zero. The menu bar adds its own sign.
+    static func clock(_ seconds: Int) -> String {
+        let t = seconds.magnitude
+        let minutes = String(format: "%02d:%02d", Int(t / 60 % 60), Int(t % 60))
+        return t < 3600 ? minutes : "\(t / 3600):" + minutes
+    }
+
+    /// How long ago a phase ended, in words: "just now", "3 min ago", "1 h 5 min ago".
+    static func ago(_ seconds: Int) -> String {
+        let t = seconds < 0 ? seconds.magnitude : 0
+        if t < 60 { return "just now" }
+        if t < 3600 { return "\(t / 60) min ago" }
+        return "\(t / 3600) h \(t / 60 % 60) min ago"
+    }
+
+    static func spokenTime(_ seconds: Int) -> String {
+        let t = seconds.magnitude
+        let m = t / 60, s = t % 60
+        let minutes = m == 0 ? "" : "\(m) minute\(m == 1 ? "" : "s") "
+        let time = minutes + "\(s) second\(s == 1 ? "" : "s")"
+        return seconds < 0 ? time + " elapsed" : time
+    }
+
+    var statusDescription: String {
+        let place = activeMode == .desk ? posture.title : "Away"
+        let time = currentSeconds < 0 && activeMode == .desk
+            ? Self.spokenTime(-currentSeconds) + " overdue" : Self.spokenTime(currentSeconds)
+        return "Stanza, \(place), \(caption), \(time)"
+    }
+}

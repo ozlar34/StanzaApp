@@ -11,12 +11,15 @@ struct PanelCommand: Identifiable {
     static func handle(_ event: NSEvent, engine: TimerEngine, preferences: Preferences, close: () -> Void) -> Bool {
         if event.keyCode == 53 { // Escape backs out one level.
             if !event.isARepeat {
-                if preferences.page != .timer { preferences.page = .timer }
-                else { close() }
+                switch preferences.page {
+                case .setup: preferences.page = .welcome
+                case .snooze, .preview: preferences.page = .timer
+                case .welcome, .timer: close()
+                }
             }
             return true
         }
-        guard !preferences.welcome, preferences.page != .preview,
+        guard preferences.page == .timer || preferences.page == .snooze,
               event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
               let key = event.charactersIgnoringModifiers?.lowercased(),
               let command = available(for: engine).first(where: { $0.key == key }) else { return false }
@@ -38,7 +41,7 @@ struct PanelCommand: Identifiable {
         case .desk:
             add("Break", "1", engine.takeBreak)
             if engine.isBreakDue {
-                add(engine.postureAction, "2") { engine.setPosture(engine.opposite) }
+                add(engine.postureAction, "2", engine.switchPosture)
                 add("Snooze for 5 min", "5") { engine.snooze() }
                 if engine.reminderVisible { add("Dismiss reminder", ".", engine.dismiss) }
             }

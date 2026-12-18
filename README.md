@@ -60,7 +60,7 @@ cd StanzaApp
 ./build-and-run.sh
 ```
 
-The script builds a release binary, replaces the existing app in `/Applications/Stanza.app`, signs it locally and relaunches it. For a build without installation, use `swift build -c release`.
+The script builds, locally signs and verifies the app before replacing `/Applications/Stanza.app` and relaunching it. Use `./build-and-run.sh --build-only` to create the signed bundle at `.build/Stanza.app` without installing or launching it. For the release binary alone, run `swift build -c release`.
 
 ## Optional Stream Deck key
 

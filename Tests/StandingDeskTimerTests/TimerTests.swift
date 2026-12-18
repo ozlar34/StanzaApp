@@ -38,6 +38,23 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.posture, .standing)
     }
 
+    func testCountdownRingUsesCurrentInterval() {
+        XCTAssertEqual(engine.remainingFraction, 1)
+        advance(375)
+        engine.setPosture(.standing)
+        XCTAssertEqual(engine.remainingFraction, 0.75)
+        advance(1126)
+        XCTAssertEqual(engine.remainingFraction, 0)
+        engine.snooze(minutes: 10)
+        advance(300)
+        XCTAssertEqual(engine.remainingFraction, 0.5)
+        engine.takeBreak()
+        advance(3)
+        XCTAssertEqual(engine.remainingFraction, 0.99, accuracy: 0.0001)
+        engine.undoBreak()
+        XCTAssertEqual(engine.remainingFraction, 297.0 / 600)
+    }
+
     func testSnoozeFromNow() {
         advance(1580)
         engine.snooze()
@@ -157,6 +174,19 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.currentSeconds, 1500)
     }
 
+    func testShortLockDoesNotCountReadingWithReminderVisibleAsABreak() {
+        advance(1500)
+        advance(320, idle: 320)
+        XCTAssertTrue(engine.reminderVisible)
+        engine.systemPause(idleSeconds: 320)
+        date.addTimeInterval(10)
+        engine.systemResume()
+        engine.onPhaseDue = { XCTFail("Returning to the same reminder should be silent") }
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.currentSeconds, -321)
+    }
+
     func testShortLockAndLongLunch() {
         advance(1000)
         engine.systemPause()
@@ -203,6 +233,20 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.state, .desk)
     }
 
+    func testWakeUpdatesWalkBeforeNextHeartbeatAndSkipsMissedChime() {
+        engine.takeBreak()
+        advance(290)
+        engine.systemPause()
+        date.addTimeInterval(11)
+        engine.systemResume()
+        XCTAssertEqual(engine.currentSeconds, -1)
+        engine.onPhaseDue = { XCTFail("The walk ended while asleep") }
+        advance(1, idle: 12)
+        XCTAssertEqual(engine.state, .away)
+        advance(1)
+        XCTAssertEqual(engine.state, .desk)
+    }
+
     func testShortWalkAndHiddenBreak() {
         engine.takeBreak()
         engine.dismiss()
@@ -212,6 +256,187 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.currentSeconds, 280)
         engine.backToDesk()
         XCTAssertEqual(engine.currentSeconds, 1500)
+    }
+
+    func testRelaunchAfterLongAbsenceEndsHiddenBreak() {
+        engine.setPosture(.standing)
+        engine.takeBreak()
+        engine.dismiss()
+        date.addTimeInterval(300)
+        reload()
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertFalse(engine.breakHidden)
+        XCTAssertEqual(engine.currentSeconds, 1500)
+        advance(1500)
+        XCTAssertTrue(engine.reminderVisible)
+    }
+
+    func testTimedPauseExpiresWhileAppIsClosed() {
+        advance(1200)
+        engine.pause(minutes: 15)
+        date.addTimeInterval(915)
+        reload()
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertNil(engine.pausedUntil)
+        XCTAssertEqual(engine.currentSeconds, 285)
+    }
+
+    func testDelayedTickCountsTimeSinceTimedPauseExpired() throws {
+        advance(1200)
+        engine.pause(minutes: 15)
+        advance(915)
+        XCTAssertEqual(engine.currentSeconds, 285)
+        let saved = try TimerEngine.PersistedState.read(from: directory.appendingPathComponent("state.json"))
+        XCTAssertEqual(saved.currentSeconds, 285)
+        XCTAssertEqual(saved.deadline, date.addingTimeInterval(285))
+        reload()
+        XCTAssertEqual(engine.currentSeconds, 285)
+    }
+
+    func testLockBetweenPauseExpiryAndHeartbeatPreservesElapsedTime() {
+        advance(1200)
+        engine.pause(minutes: 15)
+        date.addTimeInterval(915)
+        engine.systemPause()
+        date.addTimeInterval(30)
+        engine.systemResume()
+        XCTAssertEqual(engine.currentSeconds, 285)
+        reload()
+        XCTAssertEqual(engine.currentSeconds, 285)
+    }
+
+    func testCallStartingBetweenPauseExpiryAndHeartbeatFreezesAtCallStart() {
+        advance(1200)
+        engine.pause(minutes: 15)
+        date.addTimeInterval(915)
+        engine.setMeeting(true)
+        engine.tick()
+        XCTAssertEqual(engine.pauseReason, .meeting)
+        XCTAssertEqual(engine.currentSeconds, 285)
+    }
+
+    func testCallEndingAfterPauseExpiryDoesNotConsumeMeetingTime() {
+        advance(1200)
+        engine.pause(minutes: 15)
+        engine.setMeeting(true)
+        date.addTimeInterval(915)
+        engine.setMeeting(false)
+        engine.tick()
+        XCTAssertTrue(engine.isRunning)
+        XCTAssertEqual(engine.currentSeconds, 300)
+    }
+
+    func testRelaunchKeepsRemainingMeetingGrace() {
+        advance(1495)
+        engine.setMeeting(true)
+        engine.setMeeting(false)
+        date.addTimeInterval(20)
+        reload()
+        advance(39)
+        XCTAssertFalse(engine.reminderVisible)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+    }
+
+    func testMeetingEndingDuringShortLockStillGivesGrace() {
+        advance(1499)
+        engine.setMeeting(true)
+        engine.systemPause()
+        advance(10)
+        engine.setMeeting(false)
+        advance(5)
+        engine.systemResume()
+        advance(54)
+        XCTAssertFalse(engine.reminderVisible)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+    }
+
+    func testStreamDeckUsesDeadlineBetweenTicks() {
+        advance(1499.5)
+        date.addTimeInterval(0.6)
+        engine.keyPress()
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertFalse(engine.canUndoBreak)
+        engine.keyPress()
+        XCTAssertEqual(engine.state, .desk)
+        engine.keyPress()
+        XCTAssertEqual(engine.pauseReason, .manual)
+        engine.keyPress()
+        XCTAssertTrue(engine.isRunning)
+    }
+
+    func testStaleCardActionsCannotSilenceNextIntervalOrCancelPause() {
+        advance(1500)
+        engine.snooze()
+        engine.dismiss()
+        advance(300)
+        XCTAssertTrue(engine.reminderVisible)
+        engine.takeBreak()
+        engine.pause()
+        engine.backToDesk()
+        XCTAssertEqual(engine.pauseReason, .manual)
+        XCTAssertEqual(engine.activeMode, .away)
+    }
+
+    func testLockClearsUndoEvenForARunningWalk() {
+        engine.takeBreak()
+        engine.systemPause()
+        engine.systemResume()
+        XCTAssertFalse(engine.canUndoBreak)
+    }
+
+    func testSleepAcrossTimedPauseExpiryFreezesDeskUntilWake() {
+        advance(1200)
+        engine.pause(minutes: 15)
+        advance(890)
+        engine.systemPause()
+        date.addTimeInterval(30) // No heartbeat while asleep.
+        engine.systemResume()
+        advance(1)
+        XCTAssertEqual(engine.currentSeconds, 299)
+    }
+
+    func testLongSleepAfterTimedPauseExpiryStartsFreshInterval() {
+        advance(1200)
+        engine.pause(minutes: 15)
+        engine.systemPause()
+        date.addTimeInterval(1200)
+        engine.systemResume()
+        advance(1)
+        XCTAssertEqual(engine.currentSeconds, 1499)
+    }
+
+    func testPostureChangeUsesDeadlineBetweenTicks() {
+        advance(1499.5)
+        date.addTimeInterval(0.5)
+        engine.setPosture(.standing)
+        advance(1)
+        XCTAssertEqual(engine.currentSeconds, 1499)
+        XCTAssertFalse(engine.reminderVisible)
+    }
+
+    func testFirstLaunchDoesNotReportMissingStateAsFailure() {
+        engine.onSaveFailure = { XCTFail("No save file is normal on first launch") }
+        XCTAssertFalse(engine.restoreState())
+        advance(1)
+        XCTAssertEqual(engine.currentSeconds, 1499)
+    }
+
+    func testOutOfRangeSavedTimesRecoverSafely() throws {
+        let url = directory.appendingPathComponent("state.json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var failures = 0
+        engine.onSaveFailure = { failures += 1 }
+        for field in [#""currentSeconds":-9223372036854775808"#, #""currentSeconds":10,"deadline":1e100"#] {
+            let json = #"{"state":"sitting","isRunning":true,"savedAt":700000000,\#(field)}"#
+            try Data(json.utf8).write(to: url)
+            XCTAssertFalse(engine.restoreState())
+            XCTAssertEqual(engine.currentSeconds, 1500)
+            XCTAssertTrue(engine.isRunning)
+        }
+        XCTAssertEqual(failures, 2)
     }
 
     func testLegacyState() throws {
@@ -420,6 +645,29 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.postureAction, "Sit down")
         advance(1500)
         XCTAssertEqual(engine.postureAction, "Sit instead")
+    }
+
+    @MainActor func testSetupBlocksTimerShortcutsAndEscapeReturnsToWelcome() throws {
+        let preferences = Preferences()
+        var closed = false
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
+            isARepeat: false, keyCode: 53))
+        let start = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: 0, context: nil, characters: "1", charactersIgnoringModifiers: "1",
+            isARepeat: false, keyCode: 18))
+        func handle(_ event: NSEvent) -> Bool {
+            PanelCommand.handle(event, engine: engine, preferences: preferences) { closed = true }
+        }
+        preferences.page = .setup
+        XCTAssertFalse(handle(start))
+        XCTAssertTrue(handle(escape))
+        XCTAssertEqual(preferences.page, .welcome)
+        XCTAssertFalse(closed)
+        XCTAssertFalse(handle(start))
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertTrue(handle(escape))
+        XCTAssertTrue(closed)
     }
 
     @MainActor func testPanelKeysCancelBeforeClosingAndIgnoreRepeatedCommands() throws {

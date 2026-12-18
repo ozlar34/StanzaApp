@@ -1,5 +1,62 @@
 import SwiftUI
 
+struct CountdownRing<Icon: View>: View {
+    let remaining: Double
+    let lineWidth: CGFloat
+    @ViewBuilder let icon: () -> Icon
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.22), lineWidth: lineWidth)
+            Circle().trim(from: 0, to: remaining)
+                .stroke(Color(hex: 0xF8EBBB), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            icon()
+        }
+    }
+}
+
+enum ButtonEmphasis { case primary, secondary, subtle }
+
+/// Floating controls on the desk panel and meadow reminder.
+struct DeskButton: ButtonStyle {
+    var emphasis: ButtonEmphasis = .secondary
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = Capsule()
+        let primary = emphasis == .primary
+        let subtle = emphasis == .subtle
+        configuration.label
+            .font(.system(size: 13, weight: primary ? .semibold : .medium))
+            .imageScale(.large)
+            .foregroundStyle(primary ? Color(hex: 0x162E24) : .white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background {
+                if primary {
+                    shape.fill(Color(hex: 0xFBF0C9))
+                } else if opaque {
+                    shape.fill(Color(hex: 0x183A30))
+                } else if subtle {
+                    // Maintain contrast over the moving meadow without a glass rim.
+                    shape.fill(Color(hex: 0x102827).opacity(0.58))
+                } else {
+                    shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                    shape.fill(Color(hex: 0x113529).opacity(0.44))
+                }
+            }
+            .overlay(shape.fill((primary ? Color.black : Color.white)
+                .opacity(configuration.isPressed ? 0.20 : hovered ? 0.10 : 0)))
+            .overlay(shape.strokeBorder(.white.opacity(contrast == .increased ? 0.85 : emphasis == .secondary ? 0.25 : 0)))
+            .shadow(color: .black.opacity(emphasis == .secondary ? 0.11 : 0), radius: 4, y: 2)
+            .contentShape(shape)
+            .onHover { hovered = $0 }
+    }
+}
+
 struct GlassSurface: View {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     private let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -24,14 +81,12 @@ struct GlassSurface: View {
 struct GlassButton: ButtonStyle {
     enum Kind { case primary, secondary, duration }
     let kind: Kind
-    let menu: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovered = false
 
-    init(_ kind: Kind, menu: Bool = false) {
+    init(_ kind: Kind) {
         self.kind = kind
-        self.menu = menu
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -39,10 +94,10 @@ struct GlassButton: ButtonStyle {
         let fill = LinearGradient(colors: [Color(hex: 0xFFFEF4), Color(hex: 0xF8EBBB)],
                                   startPoint: .topLeading, endPoint: .bottomTrailing)
         configuration.label
-            .font(.system(size: menu ? 13 : 14, weight: .medium))
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(bright ? Color(hex: 0x162E24) : .white)
             .frame(maxWidth: .infinity)
-            .frame(height: menu ? 36 : 44)
+            .frame(height: 36)
             .background {
                 Capsule().fill(.white.opacity(kind == .duration ? 0.13 : (hovered ? 0.14 : 0)))
                 Capsule().fill(fill).opacity(bright ? 1 : 0)
@@ -73,24 +128,15 @@ struct ReminderActions<Actions: View>: View {
                            removal: .opacity.animation(.easeIn(duration: duration)))
     }
 
-    // The right-hand button stays put. A second click in place cancels.
+    // Keep Cancel in the same position as Snooze so a double-click is harmless.
     var body: some View {
-        HStack(spacing: 0) {
-            ZStack {
+        HStack(spacing: menu ? 0 : 20) {
+            ZStack(alignment: .leading) {
                 if open {
-                    HStack(spacing: menu ? 5 : 6) {
+                    HStack(spacing: menu ? 7 : 10) {
                         ForEach(TimerEngine.snoozeMinutes, id: \.self) { minutes in
-                            Button { onSnooze(minutes) } label: {
-                                HStack(spacing: menu ? 4 : 7) {
-                                    SnoozeDial(minutes: minutes)
-                                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                        Text("\(minutes)").font(.system(size: menu ? 14 : 17, weight: .medium, design: .rounded))
-                                        Text("min").font(.system(size: 12, weight: .medium))
-                                    }
-                                }
-                            }
-                            .buttonStyle(GlassButton(.duration, menu: menu))
-                            .accessibilityLabel("Snooze for \(minutes) minutes")
+                            duration(minutes)
+                                .accessibilityLabel("Snooze for \(minutes) minutes")
                         }
                     }
                     .transition(swap)
@@ -98,24 +144,58 @@ struct ReminderActions<Actions: View>: View {
                     actions.transition(swap)
                 }
             }
-            .padding(.trailing, menu ? 4 : 8)
-            Rectangle().fill(.white.opacity(0.32)).frame(width: 1, height: menu ? 20 : 24)
-            Button { open.toggle() } label: {
-                HStack(spacing: menu ? 5 : 6) {
-                    Image(systemName: open ? "chevron.left" : "clock")
-                    Text(open ? "Cancel" : "Snooze")
-                    if !open {
-                        Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if menu {
+                Rectangle().fill(.white.opacity(0.32)).frame(width: 1, height: 20)
+                    .padding(.leading, open ? 6 : 4)
+            }
+            disclosure.accessibilityLabel(open ? "Cancel snooze" : "Show snooze choices")
+        }
+    }
+
+    @ViewBuilder private func duration(_ minutes: Int) -> some View {
+        if menu {
+            Button { onSnooze(minutes) } label: {
+                HStack(spacing: 4) {
+                    SnoozeDial(minutes: minutes)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(minutes)").font(.system(size: 14, weight: .medium, design: .rounded))
+                        Text("min").font(.system(size: 12, weight: .medium))
                     }
                 }
-                .font(.system(size: 13, weight: .medium))
-                .id(open)
-                .transition(swap)
             }
-            .buttonStyle(GlassButton(.secondary, menu: menu))
-            .frame(width: menu ? 100 : 116)
-            .padding(.leading, 5)
-            .accessibilityLabel(open ? "Cancel snooze" : "Show snooze choices")
+            .buttonStyle(GlassButton(.duration))
+        } else {
+            Button("\(minutes) min") { onSnooze(minutes) }.buttonStyle(DeskButton())
+        }
+    }
+
+    @ViewBuilder private var disclosureLabel: some View {
+        if open {
+            Text("Cancel")
+        } else if menu {
+            HStack(spacing: 5) {
+                Image(systemName: "clock")
+                Text("Snooze")
+                Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold))
+            }
+        } else {
+            Label("Snooze", systemImage: "clock")
+        }
+    }
+
+    @ViewBuilder private var disclosure: some View {
+        if menu {
+            Button { open.toggle() } label: {
+                disclosureLabel.id(open).transition(swap)
+            }
+            .buttonStyle(GlassButton(.secondary))
+            .frame(width: 100).padding(.leading, 5)
+        } else {
+            Button { open.toggle() } label: {
+                disclosureLabel
+            }
+            .buttonStyle(DeskButton(emphasis: open ? .subtle : .secondary)).frame(width: 116)
         }
     }
 }

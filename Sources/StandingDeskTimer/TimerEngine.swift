@@ -11,24 +11,24 @@ enum TimerState: String, Codable {
 }
 
 /// Correcting posture keeps the countdown. Changing posture when due starts a fresh interval.
-enum Posture: String, Codable, CaseIterable {
+enum Posture: String, Codable {
     case sitting
     case standing
 
     var title: String { self == .sitting ? "Sitting" : "Standing" }
+    var opposite: Posture { self == .sitting ? .standing : .sitting }
     var alternative: String { self == .sitting ? "Stand instead" : "Sit instead" }
 }
 
 enum PauseReason: String, Codable { case manual, timed, meeting, system }
 
-/// Only tick() advances time. The app supplies a single heartbeat, tests supply a clock.
-/// Timer callbacks can be late, so both phases use the same deadline.
+/// The app supplies a heartbeat, tests supply a clock. Both phases use a deadline
+/// so delayed callbacks and actions between ticks agree on the time remaining.
 final class TimerEngine: ObservableObject {
     static let deskDuration = 1500
     static let awayDuration = 300
     static let snoozeMinutes = [5, 10, 15]
-    static let awayThreshold = 300
-    private static let legacyReminderDelay = 600
+    static let awayThreshold = TimeInterval(awayDuration)
     static let meetingGrace = 60
     static let meetingCaption = "Paused for a meeting"
     static let undoSeconds: TimeInterval = 10
@@ -44,7 +44,7 @@ final class TimerEngine: ObservableObject {
     }
     private var undoInterval: DeskInterval?
 
-    @Published private(set) var state: TimerState = .desk
+    @Published private(set) var activeMode: TimerState = .desk
     @Published private(set) var currentSeconds = deskDuration
     @Published private(set) var posture: Posture = .sitting
     @Published private(set) var pauseReason: PauseReason?
@@ -54,7 +54,6 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var snoozed = false
     private(set) var intervalSeconds = deskDuration
     private(set) var deadline: Date?
-    private var previousState: TimerState = .desk
     private var systemPausedAt: Date?
     private var meeting = false
     private var ignoreThisMeeting = false
@@ -72,8 +71,8 @@ final class TimerEngine: ObservableObject {
         self.stateFileURL = stateFileURL
     }
 
-    var activeMode: TimerState { state == .paused ? previousState : state }
-    var isRunning: Bool { state != .paused }
+    var state: TimerState { isRunning ? activeMode : .paused }
+    var isRunning: Bool { pauseReason == nil }
     var isOvertime: Bool { currentSeconds <= 0 }
     var isBreakDue: Bool { state == .desk && isOvertime }
     var reminderDismissed: Bool { isBreakDue && nextReminder == nil }
@@ -81,65 +80,30 @@ final class TimerEngine: ObservableObject {
         guard state == .away, let undoInterval else { return false }
         return now() < undoInterval.expires
     }
-    var formattedTime: String { Self.clock(currentSeconds) }
-    var menuBarTime: String { (currentSeconds < 0 ? "+" : "") + formattedTime }
-    var opposite: Posture { posture == .sitting ? .standing : .sitting }
-    var postureAction: String {
-        if isBreakDue { return posture.alternative }
-        return posture == .sitting ? "Stand up" : "Sit down"
-    }
-    var caption: String {
-        switch pauseReason {
-        case .meeting: return Self.meetingCaption
-        case .timed: return "Paused until " + (pausedUntil?.formatted(date: .omitted, time: .shortened) ?? "")
-        case .manual, .system: return activeMode == .desk ? "Desk timer paused" : "Break paused"
-        case nil: break
-        }
-        if state == .away { return isOvertime ? "Break complete" : "Break remaining" }
-        if reminderDismissed { return "Reminder dismissed" }
-        if isBreakDue { return "Time to move" }
-        return snoozed ? "Reminder in" : "Next break in"
+
+    private var deskDeadlineReached: Bool {
+        state == .desk && (deadline.map { $0 <= now() } ?? isOvertime)
     }
 
-    /// Cards use elapsed words after zero. The menu bar adds its own sign.
-    static func clock(_ seconds: Int) -> String {
-        let t = seconds.magnitude
-        if t >= 3600 { return String(format: "%d:%02d:%02d", Int(t/3600), Int(t/60%60), Int(t%60)) }
-        return String(format: "%02d:%02d", Int(t/60), Int(t%60))
+    private func secondsRemaining(at date: Date) -> Int {
+        guard let deadline else { return currentSeconds }
+        return Int(deadline.timeIntervalSince(date).rounded(.up))
     }
 
-    /// How long ago a phase ended, in words: "just now", "3 min ago", "1 h 5 min ago".
-    static func ago(_ seconds: Int) -> String {
-        let t = max(0, -seconds)
-        if t < 60 { return "just now" }
-        if t < 3600 { return "\(t / 60) min ago" }
-        return "\(t / 3600) h \(t / 60 % 60) min ago"
-    }
+    // MARK: - Desk and break actions
 
-    static func spokenTime(_ seconds: Int) -> String {
-        let t = seconds.magnitude
-        let m = t / 60, s = t % 60
-        let minutes = m == 0 ? "" : "\(m) minute\(m == 1 ? "" : "s") "
-        let time = minutes + "\(s) second\(s == 1 ? "" : "s")"
-        return seconds < 0 ? time + " elapsed" : time
-    }
-
-    var statusDescription: String {
-        let place = activeMode == .desk ? posture.title : "Away"
-        let time = currentSeconds < 0 && activeMode == .desk
-            ? Self.spokenTime(-currentSeconds) + " overdue" : Self.spokenTime(currentSeconds)
-        return "Stanza, \(place), \(caption), \(time)"
+    func switchPosture() {
+        setPosture(posture.opposite)
     }
 
     func setPosture(_ new: Posture) {
-        guard posture != new else { return }
+        guard activeMode == .desk, posture != new else { return }
         posture = new
-        // A correction during work keeps the interval. Accepting a due prompt resets it.
-        if isBreakDue { backToDesk() } else { saveState() }
+        if deskDeadlineReached { restartTimer() } else { saveState() }
     }
 
     func keyPress() {
-        if isBreakDue { takeBreak() }
+        if deskDeadlineReached { takeBreak() }
         else if state == .away { backToDesk() }
         else if isRunning { pause() }
         else { start() }
@@ -160,8 +124,7 @@ final class TimerEngine: ObservableObject {
     func undoBreak() {
         guard canUndoBreak, let previous = undoInterval else { return }
         let remaining = Int(previous.deadline.timeIntervalSince(now()).rounded(.up))
-        state = .desk
-        previousState = .desk
+        activeMode = .desk
         breakHidden = false
         resetClock(remaining)
         deadline = previous.deadline
@@ -179,16 +142,15 @@ final class TimerEngine: ObservableObject {
         saveState()
     }
 
-    func backToDesk() { begin(.desk, seconds: Self.deskDuration) }
+    func backToDesk() {
+        guard state == .away else { return }
+        begin(.desk, seconds: Self.deskDuration)
+    }
 
     private func begin(_ mode: TimerState, seconds: Int, hidden: Bool = false) {
-        state = mode
-        previousState = mode
-        pauseReason = nil
-        pausedUntil = nil
+        activeMode = mode
         breakHidden = hidden
         resetClock(seconds)
-        if mode == .away { intervalSeconds = Self.awayDuration }
         reconcilePause()
         saveState()
     }
@@ -196,7 +158,7 @@ final class TimerEngine: ObservableObject {
     private func resetClock(_ seconds: Int) {
         undoInterval = nil
         currentSeconds = seconds
-        intervalSeconds = seconds
+        intervalSeconds = activeMode == .away ? Self.awayDuration : seconds
         deadline = isRunning ? now().addingTimeInterval(Double(seconds)) : nil
         idleSince = now()
         snoozed = false
@@ -211,18 +173,21 @@ final class TimerEngine: ObservableObject {
     }
 
     func snooze(minutes: Int = 5) {
-        guard isBreakDue else { return }
+        guard isBreakDue, Self.snoozeMinutes.contains(minutes) else { return }
         resetClock(minutes * 60)
         snoozed = true
         saveState()
     }
 
     func dismiss() {
-        if activeMode == .away { breakHidden = true }
-        else { nextReminder = nil }
+        if state == .away { breakHidden = true }
+        else if reminderVisible { nextReminder = nil }
+        else { return }
         reminderVisible = false
         saveState()
     }
+
+    // MARK: - Pauses
 
     func pause(minutes: Int? = nil) {
         pausedUntil = minutes.map { now().addingTimeInterval(Double($0) * 60) }
@@ -232,10 +197,8 @@ final class TimerEngine: ObservableObject {
 
     private func freeze(_ reason: PauseReason) {
         undoInterval = nil
-        if isRunning {
-            if let deadline { currentSeconds = Int(deadline.timeIntervalSince(now()).rounded(.up)) }
-            previousState = state
-            state = .paused
+        if deadline != nil {
+            currentSeconds = secondsRemaining(at: now())
             deadline = nil
         }
         reminderVisible = false
@@ -246,66 +209,85 @@ final class TimerEngine: ObservableObject {
     func start() {
         guard !isRunning else { return }
         if pauseReason == .meeting { ignoreThisMeeting = true }
-        pausedUntil = nil
-        pauseReason = nil
-        reconcilePause()
+        reconcilePause(resumeAt: now())
         saveState()
     }
 
     func setMeeting(_ active: Bool) {
         guard active != meeting else { return }
+        // Account for elapsed time under the previous meeting state first.
+        expireTimedPause(at: now())
         meeting = active
-        if !active { ignoreThisMeeting = false }
+        if !active {
+            if !ignoreThisMeeting && activeMode == .desk {
+                quietUntil = now().addingTimeInterval(Double(Self.meetingGrace))
+            }
+            ignoreThisMeeting = false
+        }
         reconcilePause()
         saveState()
     }
 
     func systemPause(idleSeconds: TimeInterval = 0) {
         guard systemPausedAt == nil else { return }
+        let date = now()
+        expireTimedPause(at: date)
         undoInterval = nil
-        let prior = min(max(0, idleSeconds), max(0, now().timeIntervalSince(idleSince)))
-        systemPausedAt = now().addingTimeInterval(isRunning ? -prior : 0)
+        // Reading with a reminder open doesn't become a break when the display sleeps.
+        let prior = isRunning && !reminderVisible ? min(idleSeconds, date.timeIntervalSince(idleSince)) : 0
+        systemPausedAt = date.addingTimeInterval(-max(0, prior))
         reconcilePause()
         saveState()
     }
 
     func systemResume() {
+        let date = now()
+        // Only time asleep after a timed pause expires counts toward a break.
+        if systemPausedAt != nil { expireTimedPause(at: date) }
         guard let since = systemPausedAt else { return }
         systemPausedAt = nil
-        if pauseReason == .system && now().timeIntervalSince(since) >= Double(Self.awayThreshold) {
+        if pauseReason == .system && date.timeIntervalSince(since) >= Self.awayThreshold {
             resetClock(Self.deskDuration)
+        } else if activeMode == .away && isRunning {
+            // A break can finish in sleep. Don't replay its chime on the next tick.
+            currentSeconds = secondsRemaining(at: date)
         }
         reconcilePause()
         saveState()
     }
 
-    private func reconcilePause() {
-        guard pauseReason != .manual && pauseReason != .timed else { return }
+    @discardableResult
+    private func expireTimedPause(at date: Date) -> Bool {
+        guard pauseReason == .timed, let until = pausedUntil, date >= until else { return false }
+        if activeMode == .desk, let since = systemPausedAt {
+            systemPausedAt = max(since, until)
+        }
+        reconcilePause(resumeAt: until)
+        return true
+    }
+
+    private func reconcilePause(resumeAt: Date? = nil) {
+        if resumeAt != nil { pausedUntil = nil }
+        else if pauseReason == .manual || pauseReason == .timed { return }
         if activeMode == .desk && systemPausedAt != nil { freeze(.system) }
         else if meeting && !ignoreThisMeeting { freeze(.meeting) }
-        else if state == .paused {
-            if pauseReason == .meeting && activeMode == .desk {
-                quietUntil = now().addingTimeInterval(Double(Self.meetingGrace))
-            }
-            state = previousState
+        else if !isRunning {
+            let resumed = resumeAt ?? now()
             pauseReason = nil
-            idleSince = now()
-            deadline = now().addingTimeInterval(Double(currentSeconds))
+            idleSince = resumed
+            deadline = resumed.addingTimeInterval(Double(currentSeconds))
         }
     }
+
+    // MARK: - Heartbeat
 
     /// idle is the macOS session counter, never the events themselves.
     func tick(idle: TimeInterval = 0, displayHeld: Bool = false, locked: Bool = false) {
         let date = now()
-        if pauseReason == .timed, let until = pausedUntil, date >= until {
-            pausedUntil = nil
-            pauseReason = nil
-            reconcilePause()
-            saveState()
-        }
+        if expireTimedPause(at: date) { saveState() }
         guard isRunning, let deadline else { return }
         let before = currentSeconds
-        let remaining = Int(deadline.timeIntervalSince(date).rounded(.up))
+        let remaining = secondsRemaining(at: date)
         if before != remaining { currentSeconds = remaining }
         if state == .away {
             guard !locked, systemPausedAt == nil else { return }
@@ -320,7 +302,7 @@ final class TimerEngine: ObservableObject {
         guard !locked, !reminderVisible else { return }
         if displayHeld { idleSince = date }
         let absent = min(idle, date.timeIntervalSince(idleSince))
-        if absent >= Double(Self.awayThreshold) {
+        if absent >= Self.awayThreshold {
             begin(.away, seconds: Self.awayDuration - Int(absent), hidden: true)
             return
         }
@@ -336,87 +318,88 @@ final class TimerEngine: ObservableObject {
         saveState()
     }
 
-    // MARK: - State file (backwards compatible with pre-0c280cf saves)
-    struct PersistedState: Codable {
-        let state: TimerState
-        let currentSeconds: Int
-        let isRunning: Bool
-        let savedAt: Date
-        let wasPaused: Bool?
-        let systemPausedAt: Date?
-        let posture: Posture?
-        let intervalSeconds: Int?
-        let pauseReason: PauseReason?
-        let pausedUntil: Date?
-        let deadline: Date?
-        let nextReminder: Int?
-        let breakHidden: Bool?
-        let snoozed: Bool?
-        let appRunning: Bool?
-    }
-
-    static var defaultStateFileURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("StandingDeskTimer/state.json")
-    }
+    // MARK: - State file
 
     func saveState(appRunning: Bool = true) {
-        let ps = PersistedState(state: activeMode, currentSeconds: currentSeconds,
-            isRunning: isRunning, savedAt: now(), wasPaused: !isRunning,
+        let date = now()
+        let snapshot = PersistedState(
+            state: activeMode, currentSeconds: secondsRemaining(at: date),
+            isRunning: isRunning, savedAt: date, wasPaused: !isRunning,
             systemPausedAt: systemPausedAt, posture: posture, intervalSeconds: intervalSeconds,
             pauseReason: pauseReason, pausedUntil: pausedUntil, deadline: deadline,
             nextReminder: nextReminder ?? -1, breakHidden: breakHidden, snoozed: snoozed,
-            appRunning: appRunning)
+            appRunning: appRunning, quietUntil: quietUntil)
         do {
-            try FileManager.default.createDirectory(at: stateFileURL.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(ps).write(to: stateFileURL, options: .atomic)
-        } catch { onSaveFailure?() }
+            try snapshot.write(to: stateFileURL)
+        } catch {
+            onSaveFailure?()
+        }
     }
 
     @discardableResult
     func restoreState() -> Bool {
-        guard FileManager.default.fileExists(atPath: stateFileURL.path) else {
-            resetClock(Self.deskDuration)
-            return false
-        }
+        undoInterval = nil
+        systemPausedAt = nil
+        pauseReason = nil
+        pausedUntil = nil
+        reminderVisible = false
+        deadline = nil
+
         do {
-            let ps = try JSONDecoder().decode(PersistedState.self, from: Data(contentsOf: stateFileURL))
-            let date = now()
-            posture = ps.posture ?? .sitting
-            previousState = ps.state == .away ? .away : .desk
-            state = previousState
-            currentSeconds = ps.currentSeconds
-            intervalSeconds = ps.intervalSeconds ?? (state == .away ? Self.awayDuration : Self.deskDuration)
-            snoozed = ps.snoozed ?? false
-            breakHidden = ps.breakHidden ?? false
-            // The old app never recorded dismissals. Give an overdue migration
-            // one silent follow-up ten minutes after upgrade, never an alert on launch.
-            nextReminder = ps.nextReminder ?? (currentSeconds > 0 ? 0 : Self.legacyReminderDelay - currentSeconds)
-            if nextReminder == -1 { nextReminder = nil }
-            idleSince = date
-            if ps.wasPaused == true {
-                let reason = ps.pauseReason ?? (ps.systemPausedAt == nil ? .manual : .system)
-                if reason == .manual || (reason == .timed && (ps.pausedUntil ?? .distantPast) > date) {
-                    pausedUntil = ps.pausedUntil
-                    freeze(reason)
-                    return true
-                }
-                if reason == .meeting { quietUntil = date.addingTimeInterval(Double(Self.meetingGrace)) }
-            }
-            let gone = date.timeIntervalSince(ps.systemPausedAt ?? ps.savedAt)
-            if gone >= Double(Self.awayThreshold) {
-                resetClock(Self.deskDuration)
-            } else {
-                let fallback = (ps.isRunning ? ps.savedAt : date).addingTimeInterval(Double(currentSeconds))
-                deadline = ps.deadline ?? fallback
-                currentSeconds = Int((deadline ?? fallback).timeIntervalSince(date).rounded(.up))
-            }
+            try restore(PersistedState.read(from: stateFileURL), at: now())
             return true
         } catch {
-            resetClock(Self.deskDuration)
-            onSaveFailure?()
+            if (error as? CocoaError)?.code != .fileReadNoSuchFile { onSaveFailure?() }
+            resetToDesk()
             return false
         }
+    }
+
+    private func resetToDesk() {
+        activeMode = .desk
+        breakHidden = false
+        resetClock(Self.deskDuration)
+    }
+
+    private func restore(_ saved: PersistedState, at date: Date) {
+        posture = saved.posture ?? .sitting
+        activeMode = saved.state == .away ? .away : .desk
+        currentSeconds = saved.currentSeconds
+        intervalSeconds = saved.intervalSeconds ?? (activeMode == .away ? Self.awayDuration : Self.deskDuration)
+        snoozed = saved.snoozed ?? false
+        breakHidden = saved.breakHidden ?? false
+        quietUntil = saved.quietUntil
+        idleSince = date
+        nextReminder = saved.reminderThreshold
+
+        var absentSince = saved.systemPausedAt ?? saved.savedAt
+        var runningSince = saved.isRunning ? saved.savedAt : date
+        switch saved.effectivePause {
+        case .manual:
+            freeze(.manual)
+            return
+        case .timed:
+            if let until = saved.pausedUntil {
+                if until > date {
+                    pausedUntil = until
+                    freeze(.timed)
+                    return
+                }
+                // Time deliberately paused doesn't count as time away.
+                absentSince = max(absentSince, until)
+                if saved.systemPausedAt == nil || activeMode == .away { runningSince = until }
+            }
+        case .meeting:
+            quietUntil = date.addingTimeInterval(Double(Self.meetingGrace))
+        case .system, nil:
+            break
+        }
+        guard date.timeIntervalSince(absentSince) < Self.awayThreshold else {
+            resetToDesk()
+            return
+        }
+        let savedDeadline = saved.isRunning ? saved.deadline : nil
+        deadline = savedDeadline ?? runningSince.addingTimeInterval(Double(currentSeconds))
+        currentSeconds = secondsRemaining(at: date)
     }
 }

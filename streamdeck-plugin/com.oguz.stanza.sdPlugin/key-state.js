@@ -1,0 +1,38 @@
+"use strict";
+
+// JSONEncoder stores Date as seconds since 2001-01-01. The app saves every 10 s.
+const APPLE_EPOCH = 978307200;
+const STALE_AFTER = 30;
+const TOTAL = { sitting: 1500, standing: 300 };
+const OFF = Object.freeze({ mode: "off" });
+
+function keyState(saved, unixSeconds) {
+  if (!saved || (saved.appRunning ?? true) !== true) return OFF;
+  if (typeof saved.state !== "string" || !Object.hasOwn(TOTAL, saved.state)) return OFF;
+  if (saved.posture != null && !["sitting", "standing"].includes(saved.posture)) return OFF;
+  if (typeof saved.isRunning !== "boolean" || typeof (saved.wasPaused ?? false) !== "boolean") return OFF;
+  // Match the Swift reader's signed 32-bit range, including overdue timers.
+  if (!Number.isInteger(saved.currentSeconds) || saved.currentSeconds < -2147483648 ||
+      saved.currentSeconds > 2147483647 || !Number.isFinite(saved.savedAt)) return OFF;
+
+  const now = unixSeconds - APPLE_EPOCH;
+  const age = now - saved.savedAt;
+  // Allow for sub-millisecond rounding between Swift Date and JavaScript Date.
+  if (age < -0.001 || age >= STALE_AFTER) return OFF;
+
+  const total = saved.intervalSeconds ?? TOTAL[saved.state];
+  if (!Number.isSafeInteger(total) || total <= 0) return OFF;
+
+  // "standing" was the original disk name for a break. Desk posture is separate.
+  const mode = saved.state === "standing" ? "away" :
+    saved.posture === "standing" ? "standing" : "sitting";
+  if (saved.wasPaused || !saved.isRunning) {
+    return { mode: "paused", phase: mode, secondsLeft: saved.currentSeconds, total };
+  }
+  const deadline = saved.deadline ?? saved.savedAt + saved.currentSeconds;
+  if (!Number.isFinite(deadline)) return OFF;
+  const secondsLeft = Math.ceil(deadline - now);
+  return Number.isSafeInteger(secondsLeft) ? { mode, secondsLeft, total } : OFF;
+}
+
+module.exports = { keyState };

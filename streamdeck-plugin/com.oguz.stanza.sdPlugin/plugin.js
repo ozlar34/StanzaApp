@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 
+const { keyState } = require("./key-state.js");
 const { keySvg } = require("./key-art.js");
 
 const STATE_FILE = path.join(os.homedir(), "Library/Application Support/StandingDeskTimer/state.json");
@@ -14,14 +15,6 @@ const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
 // 4 Hz keeps the seconds even; the file is ~200 bytes and an image is sent
 // only when it changed (once a second).
 const POLL_MS = 250;
-// Stanza rewrites state.json every 10 s while running; older than this = not running.
-const STALE_AFTER_S = 30;
-// Swift's JSONEncoder writes Date as seconds since 2001-01-01, not since 1970.
-const APPLE_EPOCH_OFFSET_S = 978307200;
-// On disk "sitting" = at the desk and "standing" = away on a break (the names
-// older versions wrote); how you work at the desk is the separate `posture`.
-// Lengths for a file without `intervalSeconds`, mirrored from TimerEngine.
-const TOTAL_S = { sitting: 1500, standing: 300 };
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
@@ -30,30 +23,22 @@ const visible = new Map(); // key context -> last { mode, image } sent
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 const log = (message) => send({ event: "logMessage", payload: { message: `[stanza] ${message}` } });
 
-/** Returns what to draw. Time left is derived from the last save, not re-read from Stanza. */
 function readStanzaState() {
   try {
-    const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    const ageS = Date.now() / 1000 - (s.savedAt + APPLE_EPOCH_OFFSET_S);
-    if (s.appRunning === false || !(ageS < STALE_AFTER_S)) return { mode: "off" };
-    const total = s.intervalSeconds ?? TOTAL_S[s.state] ?? TOTAL_S.sitting;
-    const mode = s.state === "standing" ? "away" : s.posture === "standing" ? "standing" : "sitting";
-    if (s.wasPaused || !s.isRunning) return { mode: "paused", phase: mode, secondsLeft: s.currentSeconds, total };
-    const secondsLeft = typeof s.deadline === "number"
-      ? Math.ceil(s.deadline + APPLE_EPOCH_OFFSET_S - Date.now() / 1000)
-      : s.currentSeconds - Math.floor(ageS);
-    return { mode, secondsLeft, total };
+    const saved = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    return keyState(saved, Date.now() / 1000);
   } catch {
-    return { mode: "off" }; // missing or half-written file: neutral, retry next poll
+    return { mode: "off" };
   }
 }
 
-function refresh(force = false) {
+function refresh() {
+  if (!visible.size) return;
   const view = readStanzaState();
   const image = `data:image/svg+xml;base64,${Buffer.from(keySvg(view)).toString("base64")}`;
   for (const [context, last] of visible) {
-    if (force || last.mode !== view.mode) log(`key -> ${view.mode}`);
-    if (force || last.image !== image) send({ event: "setImage", context, payload: { image } });
+    if (last.mode !== view.mode) log(`key -> ${view.mode}`);
+    if (last.image !== image) send({ event: "setImage", context, payload: { image } });
     visible.set(context, { mode: view.mode, image });
   }
 }
@@ -86,7 +71,7 @@ ws.onmessage = ({ data }) => {
     send({ event: "setState", context, payload: { state: 0 } });
     // The digits are part of the image now; clear any title Stream Deck would draw on top.
     send({ event: "setTitle", context, payload: { title: "" } });
-    refresh(true);
+    refresh();
   }
   else if (event === "willDisappear") visible.delete(context);
   else if (event === "keyDown") onKeyDown(context);

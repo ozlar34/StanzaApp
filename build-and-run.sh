@@ -1,104 +1,70 @@
 #!/bin/zsh
-# Build and run StandingDeskTimer as a macOS menu bar app
-# Uses Swift Package Manager (no Xcode project needed)
+# Build the signed bundle first. With --build-only, leave it in .build.
+set -eu
+cd "$(dirname "$0")"
 
-set -e
+case "$*" in
+    "")           destination=/Applications ;;
+    --build-only) destination="$PWD/.build" ;;
+    *) echo "Usage: $0 [--build-only]" >&2; exit 2 ;;
+esac
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-cd "$SCRIPT_DIR"
+swift build -c release
+products=$(swift build -c release --show-bin-path)
+staging=$(mktemp -d "$destination/.stanza.XXXXXX")
+app="$staging/Stanza.app"
+installed="$destination/Stanza.app"
+resources="$app/Contents/Resources"
+iconset="$staging/AppIcon.iconset"
 
-echo "Building StandingDeskTimer..."
-swift build -c release 2>&1
+cleanup() {
+    # Never discard the previous installation if moving the new one failed.
+    if [[ -d "$staging/previous.app" ]]; then
+        if [[ -e "$installed" ]] || ! mv "$staging/previous.app" "$installed"; then
+            echo "Previous app saved in $staging/previous.app" >&2
+            return
+        fi
+    fi
+    rm -rf "$staging"
+}
+trap cleanup EXIT
 
-BINARY=".build/release/StandingDeskTimer"
+mkdir -p "$app/Contents/MacOS" "$resources" "$iconset"
+cp "$products/StandingDeskTimer" "$app/Contents/MacOS/"
+cp -R "$products/StandingDeskTimer_StandingDeskTimer.bundle" "$resources/"
+cp Scripts/Info.plist "$app/Contents/"
 
-if [ ! -f "$BINARY" ]; then
-    echo "Build failed — binary not found at $BINARY"
-    exit 1
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" Sources/StandingDeskTimer/icon.png \
+        --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$((size * 2))" "$((size * 2))" Sources/StandingDeskTimer/icon.png \
+        --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$resources/AppIcon.icns"
+codesign --deep --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+
+bundle_id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
+is_stanza_bundle() {
+    [[ -d "$1" && "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2>/dev/null)" == "$bundle_id" ]]
+}
+
+if [[ -e "$installed" ]]; then
+    if ! is_stanza_bundle "$installed"; then
+        echo "Cannot verify the bundle ID of $installed. Leaving it in place." >&2
+        exit 1
+    fi
+    mv "$installed" "$staging/previous.app"
 fi
+mv "$app" "$installed"
+rm -rf "$staging/previous.app"
+echo "Built $installed"
 
-echo "Build complete."
-
-# Create minimal .app bundle so macOS treats it as an app
-APP_DIR="/Applications/Stanza.app"
-MACOS_DIR="$APP_DIR/Contents/MacOS"
-RESOURCES_DIR="$APP_DIR/Contents/Resources"
-
-# Remove the old-named bundle if this is a first-run post-rename
-rm -rf "/Applications/StandingDeskTimer.app"
-rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR"
-mkdir -p "$RESOURCES_DIR"
-
-# Copy binary
-cp "$BINARY" "$MACOS_DIR/StandingDeskTimer"
-
-# Bundle.module looks for the SwiftPM bundle in the app's Resources directory.
-RESOURCE_BUNDLE=".build/release/StandingDeskTimer_StandingDeskTimer.bundle"
-cp -r "$RESOURCE_BUNDLE" "$RESOURCES_DIR/"
-
-# Generate .icns from icon.png
-ICON_SRC="Sources/StandingDeskTimer/icon.png"
-if [ -f "$ICON_SRC" ]; then
-    ICONSET_DIR=$(mktemp -d)/AppIcon.iconset
-    mkdir -p "$ICONSET_DIR"
-    for SIZE in 16 32 64 128 256 512 1024; do
-        sips -z $SIZE $SIZE "$ICON_SRC" --out "$ICONSET_DIR/icon_${SIZE}x${SIZE}.png" >/dev/null 2>&1
-    done
-    cp "$ICONSET_DIR/icon_32x32.png" "$ICONSET_DIR/icon_16x16@2x.png"
-    cp "$ICONSET_DIR/icon_64x64.png" "$ICONSET_DIR/icon_32x32@2x.png"
-    cp "$ICONSET_DIR/icon_256x256.png" "$ICONSET_DIR/icon_128x128@2x.png"
-    cp "$ICONSET_DIR/icon_512x512.png" "$ICONSET_DIR/icon_256x256@2x.png"
-    cp "$ICONSET_DIR/icon_1024x1024.png" "$ICONSET_DIR/icon_512x512@2x.png"
-    rm -f "$ICONSET_DIR/icon_64x64.png" "$ICONSET_DIR/icon_1024x1024.png"
-    iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns" 2>/dev/null && echo "App icon set." || echo "Icon generation skipped."
-    rm -rf "$(dirname "$ICONSET_DIR")"
+if [[ "$destination" == /Applications ]]; then
+    # Migrate installations that predate the Stanza rename.
+    legacy="$destination/StandingDeskTimer.app"
+    if is_stanza_bundle "$legacy"; then rm -rf "$legacy"; fi
+    # Otherwise open can foreground the previous build.
+    if pkill -x StandingDeskTimer; then sleep 1; fi
+    open "$installed"
 fi
-
-# Write Info.plist (LSUIElement hides from Dock)
-cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key>
-    <string>com.oguzooral.StandingDeskTimer</string>
-    <key>CFBundleName</key>
-    <string>Stanza</string>
-    <key>CFBundleDisplayName</key>
-    <string>Stanza</string>
-    <key>CFBundleExecutable</key>
-    <string>StandingDeskTimer</string>
-    <key>CFBundleVersion</key>
-    <string>1.0</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSUserNotificationAlertStyle</key>
-    <string>alert</string>
-    <key>NSPrincipalClass</key>
-    <string>NSApplication</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
-</dict>
-</plist>
-PLIST
-
-# Ad-hoc code sign
-codesign --deep --force --sign - "$APP_DIR" 2>/dev/null && echo "Code signed (ad-hoc)." || echo "Code signing skipped."
-
-# Kill any running instance so `open` actually launches the freshly built
-# binary — `open` on its own just foregrounds an existing process, which
-# silently masks code changes when the old instance is still running
-# (e.g. auto-launched at login via SMAppService).
-pkill -x StandingDeskTimer 2>/dev/null && echo "Killed running instance." || true
-# Give launchd a moment to notice the process exited before we relaunch.
-sleep 1
-
-echo "Launching $APP_DIR..."
-open "$APP_DIR"

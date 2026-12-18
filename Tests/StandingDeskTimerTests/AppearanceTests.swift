@@ -82,6 +82,12 @@ final class AppearanceTests: XCTestCase {
         overdueCall.setMeeting(true)
         let timed = timer(450)
         timed.pause(minutes: 15)
+        let manual = timer(378)
+        manual.pause()
+        let pausedBreak = timer(0)
+        pausedBreak.takeBreak()
+        now.addTimeInterval(92)
+        pausedBreak.pause()
         let finished = timer(0)
         finished.takeBreak()
         now.addTimeInterval(371)
@@ -91,7 +97,12 @@ final class AppearanceTests: XCTestCase {
         now.addTimeInterval(92)
         walk.tick()
         let intro = Preferences()
-        intro.welcome = true
+        intro.page = .welcome
+        let setup = Preferences()
+        setup.page = .setup
+        let welcomeNotice = Preferences()
+        welcomeNotice.page = .welcome
+        welcomeNotice.notice = .message("⌃⇧⌘S unavailable. Shortcut disabled.")
         let dismissed = timer(1570)
         dismissed.dismiss()
         let early = timer(1200)
@@ -110,6 +121,12 @@ final class AppearanceTests: XCTestCase {
                 }
             }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
             try render(panel, "panel-" + suffix)
+            let onboarding = HStack(spacing: 16) {
+                MenuView(engine: working, preferences: intro)
+                MenuView(engine: working, preferences: setup)
+                MenuView(engine: working, preferences: welcomeNotice)
+            }.environment(\.colorScheme, scheme)
+            try render(onboarding, "onboarding-" + suffix)
             let extra = HStack(spacing: 16) {
                 MenuView(engine: working, preferences: intro)
                 MenuView(engine: standing, preferences: preferences)
@@ -127,6 +144,12 @@ final class AppearanceTests: XCTestCase {
                 MenuView(engine: working, preferences: login)
             }.environment(\.colorScheme, scheme)
             try render(settings, "settings-" + suffix)
+            let pauses = HStack(spacing: 16) {
+                MenuView(engine: manual, preferences: preferences)
+                MenuView(engine: pausedBreak, preferences: preferences)
+                MenuView(engine: call, preferences: login)
+            }.environment(\.colorScheme, scheme)
+            try render(pauses, "pauses-" + suffix)
             let undo = HStack(spacing: 16) {
                 card(early)
                 card(early, compact: true)
@@ -143,9 +166,22 @@ final class AppearanceTests: XCTestCase {
                 HStack(spacing: 14) { card(walk); card(walk, seconds: -71) }
             }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
             try render(cards, "card-" + suffix)
-            let compact = HStack {
-                card(due, compact: true, pickingSnooze: true)
-                card(walk, seconds: -71, compact: true)
+            let reminders = HStack(spacing: 14) {
+                card(standing)
+                card(due, pickingSnooze: true)
+            }.environment(\.colorScheme, scheme)
+            try render(reminders, "reminders-" + suffix)
+            let compact = VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    card(due, compact: true)
+                    card(standing, compact: true)
+                    card(due, compact: true, pickingSnooze: true)
+                }
+                HStack(spacing: 12) {
+                    card(walk, compact: true)
+                    card(early, compact: true)
+                    card(walk, seconds: -71, compact: true)
+                }
             }.environment(\.colorScheme, scheme)
             try render(compact, "compact-" + suffix)
         }

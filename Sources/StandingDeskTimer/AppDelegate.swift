@@ -5,7 +5,7 @@ import IOKit.pwr_mgt
 import ServiceManagement
 import SwiftUI
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var menuPanel: NSPanel?
     private var menuPanelCloseMonitor: Any?
@@ -14,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let engine = TimerEngine()
     private var tickTimer: Timer?
     private var persistTimer: Timer?
+    private var streamDeckObserver: NSObjectProtocol?
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyEventHandler: EventHandlerRef?
     private let preferences = Preferences()
@@ -24,7 +25,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var breakAlert = BreakAlertController(engine: engine, preferences: preferences)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Hide from Dock
         NSApp.setActivationPolicy(.accessory)
 
         engine.onPhaseDue = { [weak self] in
@@ -44,18 +44,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         _ = breakAlert
         statusWatcher = engine.objectWillChange.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateStatusBarTitle() }
-        let tt = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.heartbeat() }
-        RunLoop.main.add(tt, forMode: .common)
-        tickTimer = tt
+        tickTimer = repeatingTimer(every: 1) { [weak self] in self?.heartbeat() }
         engine.saveState()
-        let pt = Timer(timeInterval: 10, repeats: true) { [weak self] _ in self?.engine.saveState() }
-        RunLoop.main.add(pt, forMode: .common)
-        persistTimer = pt
+        persistTimer = repeatingTimer(every: 10) { [weak self] in self?.engine.saveState() }
 
-        // External pause/resume trigger (used by the Stream Deck plugin).
-        // A distributed notification needs no Accessibility permission,
-        // unlike synthesizing the global hotkey.
-        DistributedNotificationCenter.default().addObserver(
+        // Stream Deck uses a distributed notification independently of the panel shortcut.
+        streamDeckObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.oguz.stanza.toggle"),
             object: nil,
             queue: .main
@@ -63,15 +57,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.engine.keyPress()
         }
 
-        // Initial title update
-        updateStatusBarTitle()
-
         preferences.updateShortcut = { [weak self] in self?.registerGlobalHotKey() }
         registerGlobalHotKey()
         if firstLaunch {
-            preferences.welcome = true
+            preferences.page = .welcome
             DispatchQueue.main.async { [weak self] in self?.openMenuPanel() }
         }
+    }
+
+    private func repeatingTimer(every seconds: TimeInterval, action: @escaping () -> Void) -> Timer {
+        let timer = Timer(timeInterval: seconds, repeats: true) { _ in action() }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 
     private func checkMeeting() {
@@ -92,27 +89,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func registerSleepObservers() {
         let wsCenter = NSWorkspace.shared.notificationCenter
-        wsCenter.addObserver(
-            self,
-            selector: #selector(systemDidSleep(_:)),
-            name: NSWorkspace.willSleepNotification,
-            object: nil
-        )
-        wsCenter.addObserver(
-            self,
-            selector: #selector(systemDidSleep(_:)),
-            name: NSWorkspace.screensDidSleepNotification,
-            object: nil
-        )
-        // Display wake without a lock screen (no password set) — resume only if
-        // the session is not locked. The screen can also wake while still locked
-        // (a notification, a mouse bump), so the lock check matters.
-        wsCenter.addObserver(
-            self,
-            selector: #selector(systemDidWake(_:)),
-            name: NSWorkspace.screensDidWakeNotification,
-            object: nil
-        )
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            wsCenter.addObserver(self, selector: #selector(systemDidSleep(_:)), name: name, object: nil)
+        }
+        // A system wake may arrive without a separate display wake.
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            wsCenter.addObserver(self, selector: #selector(systemDidWake(_:)), name: name, object: nil)
+        }
 
         // Screen lock / unlock. These names are not in Apple's public docs but
         // are widely used and need no entitlement.
@@ -166,6 +149,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        tickTimer?.invalidate()
+        persistTimer?.invalidate()
+        if let streamDeckObserver { DistributedNotificationCenter.default().removeObserver(streamDeckObserver) }
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self)
         removeShortcut()
         engine.saveState(appRunning: false)
     }
@@ -206,6 +194,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
               RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef) == noErr else {
             removeShortcut()
             preferences.shortcut = false
+            updateStatusBarTitle()
             preferences.notice = .message("⌃⇧⌘S unavailable. Shortcut disabled.")
             return
         }
@@ -226,16 +215,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStatusBarTitle() {
         guard let button = statusItem?.button else { return }
 
-        // engine.activeMode is the mode on the clock, paused or not — so the
-        // icon stays right after a switch while paused or a paused relaunch.
-        let activeMode = engine.activeMode
-
-        let away = activeMode == .away
+        let away = engine.activeMode == .away
         let icon: PostureIcon = away ? .away : engine.posture.icon
         button.image = icon.statusImage(paused: engine.state == .paused,
                                         meeting: engine.pauseReason == .meeting)
-        button.toolTip = engine.statusDescription + (preferences.shortcut ? "  ·  ⌃⇧⌘S" : "")
-        button.setAccessibilityLabel(engine.statusDescription)
+        let description = engine.statusDescription
+        button.toolTip = description + (preferences.shortcut ? "  ·  ⌃⇧⌘S" : "")
+        button.setAccessibilityLabel(description)
         let announcement = engine.caption + ", " + (away ? "Away" : engine.posture.title)
         if announcement != lastAnnouncement {
             if !lastAnnouncement.isEmpty {
@@ -267,14 +253,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Menu Panel
-    //
-    // We use a borderless NSPanel (not NSPopover) because NSPopover attached to
-    // a status item clamps its anchor to the button — there is no supported way
-    // to add a gap between the menu bar and the popover, or to horizontally
-    // offset it. A panel gives us full control over positioning.
 
-    /// Horizontal offset applied AFTER centering the panel under the status
-    /// item button. Positive = right, negative = left.
+    // A borderless panel lets us position the menu just below the status button.
     private static let menuOffsetX: CGFloat = 6
     /// Vertical gap between the menu bar and the panel's top edge.
     private static let menuGapBelowMenuBar: CGFloat = 6
@@ -312,9 +292,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             menuPanel = panel
         }
 
-        // Use a subclassed hosting view that forces the arrow cursor.
-        // Default NSHostingView sets I-beam cursor rects around SwiftUI
-        // Text views — misleading here since no text is selectable.
         let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: preferences))
         hostingView.frame = NSRect(origin: .zero, size: MenuView.size)
         hostingView.wantsLayer = true
@@ -373,10 +350,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Force the arrow cursor over the entire panel. NSHostingView adds
-        // I-beam cursor rects around SwiftUI Text views that we can't easily
-        // override from the SwiftUI side, so we intercept mouseMoved events
-        // and set the arrow cursor ourselves while the panel is open.
+        // SwiftUI Text can otherwise install an I-beam over nonselectable labels.
         if menuPanelCursorMonitor == nil {
             menuPanelCursorMonitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.mouseMoved, .mouseEntered]
@@ -390,25 +364,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func closeMenuPanel() {
-        preferences.welcome = false
         preferences.page = .timer
         menuPanel?.orderOut(nil)
         // Detach the meadow player even though we reuse the panel.
         menuPanel?.contentView = nil
-        if let monitor = menuPanelCloseMonitor {
+        for monitor in [menuPanelCloseMonitor, menuPanelKeyMonitor, menuPanelCursorMonitor].compactMap({ $0 }) {
             NSEvent.removeMonitor(monitor)
-            menuPanelCloseMonitor = nil
         }
-        if let monitor = menuPanelKeyMonitor {
-            NSEvent.removeMonitor(monitor)
-            menuPanelKeyMonitor = nil
-        }
-        if let monitor = menuPanelCursorMonitor {
-            NSEvent.removeMonitor(monitor)
-            menuPanelCursorMonitor = nil
-        }
+        menuPanelCloseMonitor = nil
+        menuPanelKeyMonitor = nil
+        menuPanelCursorMonitor = nil
     }
-
 }
 
 /// NSPanel subclass that can become key while still not activating its app.
@@ -419,17 +385,7 @@ final class MenuPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// NSHostingView subclass that forces the arrow cursor over its entire bounds.
-///
-/// Two problems it solves, both caused by our panel being a `.nonactivatingPanel`:
-///   1. AppKit installs I-beam cursor rects around SwiftUI Text views.
-///   2. When the panel is not key (always, for a non-activating panel), cursor
-///      rect resolution falls through to the window underneath — so hovering
-///      over e.g. a Safari text field through our panel shows an I-beam.
-///
-/// `.activeAlways` tracking areas claim cursor updates regardless of key state,
-/// and `cursorUpdate(with:)` is our chance to force `.arrow` for every pixel
-/// of the panel.
+/// Keep the arrow over the panel even when an underlying window owns cursor updates.
 final class ArrowCursorHostingView<Content: View>: NSHostingView<Content> {
     private var arrowTracking: NSTrackingArea?
 

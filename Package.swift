@@ -10,9 +10,8 @@ let package = Package(
         .executableTarget(
             name: "StandingDeskTimer",
             path: "Sources/StandingDeskTimer",
-            exclude: ["alarm.wav"],
+            exclude: ["icon.png"], // Used only by the app bundler.
             resources: [
-                .copy("icon.png"),
                 .copy("Meadow.png"),
                 .copy("Meadow.mp4")
             ]

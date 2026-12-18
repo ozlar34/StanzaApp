@@ -9,7 +9,7 @@ extension Posture {
 /// heads, rounded strokes and near-equal ink, so sitting, standing and away
 /// read at the same scale. Drawn, not SF Symbols: the seated and standing
 /// symbols differ in width, weight and facing.
-enum PostureIcon: CaseIterable {
+enum PostureIcon {
     case sitting, standing, away
 
     /// Fixed, so the status item does not change width with the icon.

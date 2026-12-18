@@ -1,6 +1,29 @@
 import AVFoundation
 import SwiftUI
 
+/// A top-aligned crop of the poster. Corner reminders never start a video player.
+struct MeadowStill: View {
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color(hex: 0x173F3C)
+                if let poster = MeadowBackground.poster {
+                    Image(nsImage: poster).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                        .clipped()
+                }
+                LinearGradient(stops: [
+                    .init(color: Color(hex: 0x092B34).opacity(0.92), location: 0),
+                    .init(color: Color(hex: 0x092B34).opacity(0.74), location: 0.54),
+                    .init(color: .clear, location: 0.88)
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// The first frame doubles as the still for Reduce Motion and covers player startup.
 struct MeadowBackground: View {
     static let poster = Bundle.module.url(forResource: "Meadow", withExtension: "png")
