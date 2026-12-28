@@ -13,7 +13,7 @@ struct PanelCommand: Identifiable {
             if !event.isARepeat {
                 switch preferences.page {
                 case .setup: preferences.page = .welcome
-                case .snooze, .change, .preview: preferences.page = .timer
+                case .snooze, .choose, .change, .preview: preferences.page = .timer
                 case .welcome, .timer: close()
                 }
             }

@@ -142,6 +142,8 @@ final class AppearanceTests: XCTestCase {
         }
         let changing = Preferences()
         changing.page = .change
+        let choosingThing = Preferences()
+        choosingThing.page = .choose
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             let panel = HStack(spacing: 16) {
@@ -170,6 +172,11 @@ final class AppearanceTests: XCTestCase {
                     MenuView(engine: longThing, preferences: preferences)
                     MenuView(engine: longThing, preferences: changing)
                     MenuView(engine: asking, preferences: login)
+                }
+                HStack(spacing: 16) {
+                    MenuView(engine: walk, preferences: choosingThing)
+                    MenuView(engine: due, preferences: choosingThing)
+                    MenuView(engine: manual, preferences: choosingThing)
                 }
             }.environment(\.colorScheme, scheme)
             try render(things, "thing-" + suffix)

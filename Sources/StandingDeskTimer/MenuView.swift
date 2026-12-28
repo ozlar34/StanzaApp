@@ -32,7 +32,7 @@ struct MenuView: View {
                 ReminderSetup(preferences: preferences, cardVisible: cardVisible)
             case .preview:
                 CornerPreview(enabled: corner) { preferences.page = .timer }
-            case .timer, .snooze, .change:
+            case .timer, .snooze, .choose, .change:
                 meadow
             }
         }
@@ -105,9 +105,13 @@ struct MenuView: View {
 
     private var thing: OneThing { engine.oneThing }
     private var changing: Bool { preferences.page == .change && thing.current != nil }
+    /// The question fits beside the running desk clock. Other phases show it only on request.
+    private var atDesk: Bool { engine.state == .desk && !engine.isOvertime }
     private var asking: Bool {
-        engine.state == .desk && !engine.isOvertime && thing.current == nil && !thing.enough
+        thing.current == nil && (preferences.page == .choose || (atDesk && !thing.enough))
     }
+
+    private func choose() { preferences.page = .choose }
 
     private func label(_ text: String, size: CGFloat = 14, edit: Bool = false) -> some View {
         ThingLabel(text: text, done: thing.current == nil, size: size,
@@ -126,6 +130,7 @@ struct MenuView: View {
         guard OneThing.clean(preferences.draft) != nil else { return }
         engine.startThing(preferences.draft)
         preferences.draft = ""
+        preferences.page = .timer
     }
 
     /// Asks for the first thing of the day, asks for the next one, or changes the current one.
@@ -160,12 +165,12 @@ struct MenuView: View {
                 noticeBar(notice).padding(.bottom, 2)
             }
             HStack(spacing: 8) {
-                Button(changing ? "Save" : thing.finished != nil ? "Start" : "Start 25 min",
+                Button(changing || engine.state != .desk ? "Save" : thing.finished != nil ? "Start" : "Start 25 min",
                        action: changing ? saveChange : startThing)
                     .buttonStyle(DeskButton(emphasis: .primary))
                     .frame(width: thing.finished != nil && !changing ? 84 : 120)
                     .disabled(empty).opacity(empty ? 0.55 : 1)
-                if changing {
+                if changing || !atDesk {
                     Button("Cancel") { preferences.page = .timer }
                         .buttonStyle(DeskButton()).frame(width: 90)
                     Spacer(minLength: 0)
@@ -178,7 +183,10 @@ struct MenuView: View {
                         .accessibilityLabel(engine.postureAction).help(engine.postureAction)
                     pauseAction.labelStyle(.iconOnly).buttonStyle(DeskButton()).frame(width: 40)
                     Spacer(minLength: 0)
-                    Button(thing.finished != nil ? "Enough for today" : "Not today") { engine.setEnoughForToday(true) }
+                    Button(thing.finished != nil ? "Enough for today" : "Not today") {
+                        engine.setEnoughForToday(true)
+                        preferences.page = .timer
+                    }
                         .buttonStyle(DeskButton()).frame(width: thing.finished != nil ? 128 : 92)
                         .help("Only movement reminders for the rest of the day")
                 }
@@ -391,6 +399,10 @@ struct MenuView: View {
                 }
             }
             Button(away ? "Restart break" : "Restart 25 min") { engine.restartTimer() }
+            if thing.current == nil && !asking {
+                Divider()
+                Button(thing.finished != nil ? "Choose the next thing…" : "Choose one thing for today…", action: choose)
+            }
             if thing.current != nil {
                 Divider()
                 Button("Mark as done", action: engine.checkThing)

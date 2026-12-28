@@ -214,6 +214,23 @@ final class OneThingTests: XCTestCase {
         XCTAssertNil(engine.oneThing.current)
     }
 
+    func testChoosingAfterNotToday() {
+        engine.setEnoughForToday(true)
+        engine.pause()
+        engine.startThing("Draft")
+        XCTAssertEqual(engine.oneThing.current, "Draft")
+        XCTAssertEqual(engine.pauseReason, .manual)
+        XCTAssertFalse(engine.oneThing.enough)
+        engine.start()
+        engine.checkThing()
+        engine.setEnoughForToday(true)
+        engine.takeBreak()
+        advance(60)
+        engine.startThing("Next")
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertEqual(engine.currentSeconds, 240)
+    }
+
     func testEscapeLeavesChangeFirst() throws {
         let preferences = Preferences()
         preferences.page = .change
