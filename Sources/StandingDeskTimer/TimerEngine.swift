@@ -52,6 +52,7 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var breakHidden = false
     @Published private(set) var pausedUntil: Date?
     @Published private(set) var snoozed = false
+    @Published private(set) var oneThing = OneThing()
     private(set) var intervalSeconds = deskDuration
     private(set) var deadline: Date?
     private var systemPausedAt: Date?
@@ -165,6 +166,14 @@ final class TimerEngine: ObservableObject {
         quietUntil = nil
         reminderVisible = false
         nextReminder = 0
+    }
+
+    func updateThing(_ change: (inout OneThing) -> Void) {
+        var thing = oneThing
+        change(&thing)
+        guard thing != oneThing else { return }
+        oneThing = thing
+        saveState()
     }
 
     func restartTimer() {
@@ -284,6 +293,7 @@ final class TimerEngine: ObservableObject {
     /// idle is the macOS session counter, never the events themselves.
     func tick(idle: TimeInterval = 0, displayHeld: Bool = false, locked: Bool = false) {
         let date = now()
+        updateThing { $0.startDay(at: date) }
         if expireTimedPause(at: date) { saveState() }
         guard isRunning, let deadline else { return }
         let before = currentSeconds
@@ -328,7 +338,7 @@ final class TimerEngine: ObservableObject {
             systemPausedAt: systemPausedAt, posture: posture, intervalSeconds: intervalSeconds,
             pauseReason: pauseReason, pausedUntil: pausedUntil, deadline: deadline,
             nextReminder: nextReminder ?? -1, breakHidden: breakHidden, snoozed: snoozed,
-            appRunning: appRunning, quietUntil: quietUntil)
+            appRunning: appRunning, quietUntil: quietUntil, oneThing: oneThing)
         do {
             try snapshot.write(to: stateFileURL)
         } catch {
@@ -362,6 +372,8 @@ final class TimerEngine: ObservableObject {
     }
 
     private func restore(_ saved: PersistedState, at date: Date) {
+        oneThing = saved.oneThing ?? OneThing()
+        oneThing.startDay(at: date)
         posture = saved.posture ?? .sitting
         activeMode = saved.state == .away ? .away : .desk
         currentSeconds = saved.currentSeconds

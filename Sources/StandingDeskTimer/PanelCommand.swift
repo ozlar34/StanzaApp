@@ -13,7 +13,7 @@ struct PanelCommand: Identifiable {
             if !event.isARepeat {
                 switch preferences.page {
                 case .setup: preferences.page = .welcome
-                case .snooze, .preview: preferences.page = .timer
+                case .snooze, .change, .preview: preferences.page = .timer
                 case .welcome, .timer: close()
                 }
             }
@@ -42,6 +42,7 @@ struct PanelCommand: Identifiable {
             add("Break", "1", engine.takeBreak)
             if engine.isBreakDue {
                 add(engine.postureAction, "2", engine.switchPosture)
+                if engine.oneThing.current != nil { add("Keep going", "3", engine.keepGoing) }
                 add("Snooze for 5 min", "5") { engine.snooze() }
                 if engine.reminderVisible { add("Dismiss reminder", ".", engine.dismiss) }
             }

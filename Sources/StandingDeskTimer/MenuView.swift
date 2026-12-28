@@ -10,6 +10,7 @@ struct MenuView: View {
     static let size = NSSize(width: BreakAlertController.cardSize.width * 0.8,
                              height: (BreakAlertController.cardSize.height * 0.8).rounded())
     static let cornerRadius: CGFloat = 18
+    @State private var renamed = ""
     private var theme: Theme { .of(scheme) }
     private var away: Bool { engine.activeMode == .away }
     private var paused: Bool { !engine.isRunning }
@@ -31,7 +32,7 @@ struct MenuView: View {
                 ReminderSetup(preferences: preferences, cardVisible: cardVisible)
             case .preview:
                 CornerPreview(enabled: corner) { preferences.page = .timer }
-            case .timer, .snooze:
+            case .timer, .snooze, .change:
                 meadow
             }
         }
@@ -102,7 +103,99 @@ struct MenuView: View {
         .background(Capsule().fill(theme.quietFill))
     }
 
-    private var meadow: some View {
+    private var thing: OneThing { engine.oneThing }
+    private var changing: Bool { preferences.page == .change && thing.current != nil }
+    private var asking: Bool {
+        engine.state == .desk && !engine.isOvertime && thing.current == nil && !thing.enough
+    }
+
+    private func label(_ text: String, size: CGFloat = 14, edit: Bool = false) -> some View {
+        ThingLabel(text: text, done: thing.current == nil, size: size,
+                   onCheck: engine.checkThing, onUncheck: engine.uncheckThing,
+                   onEdit: edit ? { change() } : nil)
+    }
+
+    private func change() { preferences.page = .change }
+
+    private func saveChange() {
+        engine.renameThing(renamed)
+        preferences.page = .timer
+    }
+
+    private func startThing() {
+        guard OneThing.clean(preferences.draft) != nil else { return }
+        engine.startThing(preferences.draft)
+        preferences.draft = ""
+    }
+
+    /// Asks for the first thing of the day, asks for the next one, or changes the current one.
+    private var thingForm: some View {
+        let compact = preferences.notice != nil
+        let empty = OneThing.clean(changing ? renamed : preferences.draft) == nil
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                if !changing && !compact, let finished = thing.finished { label(finished) }
+                Text(changing ? "Change your one thing"
+                     : thing.finished != nil ? "Nice. What’s next?" : "One thing you want to get done today")
+                    .font(.system(size: 19, weight: .semibold, design: .rounded)).tracking(-0.2)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .shadow(color: Color(hex: 0x002F37).opacity(0.6), radius: 4, y: 1)
+            .padding(.leading, 9).padding(.trailing, 36)
+            .padding(.top, compact ? 0 : thing.finished != nil && !changing ? 1 : 7)
+            Spacer(minLength: 0)
+            if changing {
+                ThingField(placeholder: "Your one thing", text: $renamed, onSubmit: saveChange)
+                    .onAppear { renamed = thing.current ?? "" }
+            } else {
+                ThingField(placeholder: thing.finished != nil ? "The next one thing" : "Something you can finish today",
+                           text: $preferences.draft, onSubmit: startThing)
+                    .onAppear {
+                        if preferences.draft.isEmpty { preferences.draft = thing.suggestion ?? "" }
+                    }
+            }
+            Spacer(minLength: 0)
+            if compact, let notice = preferences.notice {
+                noticeBar(notice).padding(.bottom, 2)
+            }
+            HStack(spacing: 8) {
+                Button(changing ? "Save" : thing.finished != nil ? "Start" : "Start 25 min",
+                       action: changing ? saveChange : startThing)
+                    .buttonStyle(DeskButton(emphasis: .primary))
+                    .frame(width: thing.finished != nil && !changing ? 84 : 120)
+                    .disabled(empty).opacity(empty ? 0.55 : 1)
+                if changing {
+                    Button("Cancel") { preferences.page = .timer }
+                        .buttonStyle(DeskButton()).frame(width: 90)
+                    Spacer(minLength: 0)
+                } else {
+                    Button(action: engine.takeBreak) { PostureIcon.away.panelImage }
+                        .buttonStyle(DeskButton()).frame(width: 40)
+                        .accessibilityLabel("5 min break").help("Start a 5-minute break (⌘1)")
+                    Button(action: engine.switchPosture) { engine.posture.opposite.icon.panelImage }
+                        .buttonStyle(DeskButton()).frame(width: 40)
+                        .accessibilityLabel(engine.postureAction).help(engine.postureAction)
+                    pauseAction.labelStyle(.iconOnly).buttonStyle(DeskButton()).frame(width: 40)
+                    Spacer(minLength: 0)
+                    Button(thing.finished != nil ? "Enough for today" : "Not today") { engine.setEnoughForToday(true) }
+                        .buttonStyle(DeskButton()).frame(width: thing.finished != nil ? 128 : 92)
+                        .help("Only movement reminders for the rest of the day")
+                }
+            }
+            .padding(.horizontal, 6).frame(height: compact ? 42 : 50)
+        }
+    }
+
+    @ViewBuilder private var meadow: some View {
+        if changing || asking {
+            thingForm.modifier(MeadowPanel(complete: false)).overlay(alignment: .topTrailing) { options }
+        } else {
+            timer
+        }
+    }
+
+    private var timer: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Crossfade phase changes without animating each tick.
             ZStack(alignment: .topLeading) {
@@ -121,12 +214,8 @@ struct MenuView: View {
                     .background(GlassSurface())
             }
         }
-        .padding(12)
-        .foregroundStyle(.white)
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background(MeadowBackground(complete: paused || (away && engine.isOvertime)))
+        .modifier(MeadowPanel(complete: paused || (away && engine.isOvertime)))
         .overlay(alignment: .topTrailing) { options }
-        .clipped()
     }
 
     private var headline: some View {
@@ -139,14 +228,20 @@ struct MenuView: View {
                         .font(.system(size: 28, weight: .semibold, design: .rounded))
                         .tracking(-0.35).lineLimit(1).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text(pickingSnooze ? "Remind me in" :
-                         engine.reminderDismissed ? "No more prompts this interval." : elapsed)
-                        .font(.system(size: 14))
+                    if away, let current = thing.current {
+                        Text("Next: " + current).font(.system(size: 14)).lineLimit(1).padding(.trailing, 60)
+                    } else if !away, !pickingSnooze, let text = thing.shown {
+                        label(text).padding(.trailing, 60)
+                    } else {
+                        Text(pickingSnooze ? "Remind me in" :
+                             engine.reminderDismissed ? "No more prompts this interval." : elapsed)
+                            .font(.system(size: 14))
+                    }
                 }
             }
         }
         .shadow(color: Color(hex: 0x002F37).opacity(0.6), radius: 4, y: 1)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private var elapsed: String {
@@ -171,14 +266,21 @@ struct MenuView: View {
                 pausedTitle
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(engine.caption)
-                        .font(.system(size: 16, weight: .medium, design: .rounded))
-                        .accessibilityAddTraits(.isHeader)
+                    if !away, let current = thing.current {
+                        label(current, size: 16, edit: true).padding(.trailing, 44)
+                    } else {
+                        Text(engine.caption)
+                            .font(.system(size: 16, weight: .medium, design: .rounded))
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     Text(engine.formattedTime)
-                        .font(.system(size: compact ? 36 : 44, weight: .medium, design: .rounded))
+                        .font(.system(size: compact ? 36 : away && thing.current != nil ? 38 : 44, weight: .medium, design: .rounded))
                         .monospacedDigit().tracking(-1.1)
                         .padding(.leading, -2)
                         .accessibilityLabel(TimerEngine.spokenTime(engine.currentSeconds))
+                    if away, !compact, let current = thing.current {
+                        Text("Next: " + current).font(.system(size: 13)).lineLimit(1).padding(.trailing, 44)
+                    }
                 }
             }
         }
@@ -191,6 +293,7 @@ struct MenuView: View {
                 .font(.system(size: engine.pauseReason == .manual ? 26 : 20, weight: .semibold, design: .rounded))
                 .lineLimit(1).minimumScaleFactor(0.75)
                 .accessibilityAddTraits(.isHeader)
+            if let current = thing.current, preferences.notice == nil { label(current) }
             if engine.isOvertime {
                 Text(elapsed)
             } else {
@@ -209,9 +312,14 @@ struct MenuView: View {
                 if paused { resumeAction } else { breakAction }
             }
             .buttonStyle(DeskButton(emphasis: .primary))
-            .frame(width: 141)
+            .frame(width: 131)
             if !away {
-                postureAction.buttonStyle(DeskButton()).frame(width: 121)
+                postureAction.buttonStyle(DeskButton()).frame(width: 105)
+            }
+            if !paused && thing.current == nil {
+                Button(thing.finished != nil ? "+ Next" : "+ Add") { engine.setEnoughForToday(false) }
+                    .buttonStyle(DeskButton()).frame(width: 68)
+                    .help("Choose one thing to get done")
             }
             Spacer(minLength: 0)
             if !paused {
@@ -223,7 +331,14 @@ struct MenuView: View {
     }
 
     @ViewBuilder private var toolbar: some View {
-        if canSnooze {
+        if canSnooze && thing.current != nil && !pickingSnooze {
+            HStack(spacing: 0) {
+                breakAction.buttonStyle(GlassButton(.primary))
+                Button("Keep going", action: engine.keepGoing).buttonStyle(GlassButton(.secondary))
+                    .help("Another 25 minutes on the same thing (⌘3)")
+                postureAction.buttonStyle(GlassButton(.secondary))
+            }
+        } else if canSnooze {
             ReminderActions(open: Binding(get: { pickingSnooze }, set: { preferences.page = $0 ? .snooze : .timer }),
                             menu: true, onSnooze: { engine.snooze(minutes: $0) }) {
                 HStack(spacing: 0) {
@@ -238,7 +353,7 @@ struct MenuView: View {
                 Button("Remind in 5 min") { engine.snooze() }
                     .buttonStyle(GlassButton(.secondary))
                     .help("Snooze for 5 minutes (⌘5)")
-                Button("Restart 25 min", action: engine.restartTimer)
+                Button(thing.current != nil ? "Keep going" : "Restart 25 min", action: engine.restartTimer)
                     .buttonStyle(GlassButton(.secondary))
             }
         } else {
@@ -261,6 +376,13 @@ struct MenuView: View {
                 Button(command.title, action: command.perform)
                     .keyboardShortcut(KeyEquivalent(Character(command.key)))
             }
+            if canSnooze && thing.current != nil {
+                Menu("Snooze for…") {
+                    ForEach(TimerEngine.snoozeMinutes, id: \.self) { minutes in
+                        Button("\(minutes) minutes") { engine.snooze(minutes: minutes) }
+                    }
+                }
+            }
             if !paused {
                 Menu("Pause for…") {
                     ForEach([15, 30, 60], id: \.self) { minutes in
@@ -269,7 +391,16 @@ struct MenuView: View {
                 }
             }
             Button(away ? "Restart break" : "Restart 25 min") { engine.restartTimer() }
+            if thing.current != nil {
+                Divider()
+                Button("Mark as done", action: engine.checkThing)
+                Button("Change your one thing…", action: change)
+            } else if thing.finished != nil {
+                Divider()
+                Button("Mark as not done", action: engine.uncheckThing)
+            }
             Divider()
+            Toggle("Show your one thing on reminders", isOn: $preferences.thingOnCard)
             Menu("Reminder style") {
                 Picker("Style", selection: corner) {
                     Text("Full meadow").tag(false)
@@ -350,6 +481,18 @@ struct MenuView: View {
         .accessibilityValue(engine.posture.title)
         .accessibilityHint(engine.isBreakDue ? "Starts a new 25-minute interval" : "Keeps the current countdown")
         .help(engine.isBreakDue ? "Starts 25 minutes (⌘2)" : "Currently " + engine.posture.title)
+    }
+}
+
+private struct MeadowPanel: ViewModifier {
+    let complete: Bool
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .foregroundStyle(.white)
+            .frame(width: MenuView.size.width, height: MenuView.size.height)
+            .background(MeadowBackground(complete: complete))
+            .clipped()
     }
 }
 

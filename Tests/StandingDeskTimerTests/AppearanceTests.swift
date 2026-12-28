@@ -113,6 +113,35 @@ final class AppearanceTests: XCTestCase {
         preview.page = .preview
         let login = Preferences()
         login.notice = .login
+        func chosen(_ engine: TimerEngine, _ text: String = "Video script intro") -> TimerEngine {
+            engine.updateThing { $0.choose(text, at: now) }
+            return engine
+        }
+        let asking = timer(378)
+        let thing = chosen(timer(378))
+        let longThing = chosen(timer(378), "Video script intro for the Verluna Academy series")
+        let thingDue = chosen(timer(1514))
+        let thingClosed = chosen(timer(1514))
+        thingClosed.dismiss()
+        let thingPaused = chosen(timer(378))
+        thingPaused.pause()
+        let thingWalk = chosen(timer(0))
+        thingWalk.takeBreak()
+        now.addTimeInterval(92)
+        thingWalk.tick()
+        let thingBack = chosen(timer(0))
+        thingBack.takeBreak()
+        now.addTimeInterval(371)
+        thingBack.tick(idle: 100)
+        let checked = chosen(timer(378))
+        checked.checkThing()
+        let checkedDue = chosen(timer(1514))
+        checkedDue.checkThing()
+        for engine in [working, due, standing, walk, early, finished, dismissed] {
+            engine.setEnoughForToday(true)
+        }
+        let changing = Preferences()
+        changing.page = .change
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             let panel = HStack(spacing: 16) {
@@ -121,6 +150,39 @@ final class AppearanceTests: XCTestCase {
                 }
             }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
             try render(panel, "panel-" + suffix)
+            let things = VStack(spacing: 16) {
+                HStack(spacing: 16) {
+                    MenuView(engine: asking, preferences: Preferences())
+                    MenuView(engine: thing, preferences: preferences)
+                    MenuView(engine: checked, preferences: Preferences())
+                }
+                HStack(spacing: 16) {
+                    MenuView(engine: thingDue, preferences: preferences)
+                    MenuView(engine: thingClosed, preferences: preferences)
+                    MenuView(engine: checkedDue, preferences: preferences)
+                }
+                HStack(spacing: 16) {
+                    MenuView(engine: thingWalk, preferences: preferences)
+                    MenuView(engine: thingBack, preferences: preferences)
+                    MenuView(engine: thingPaused, preferences: preferences)
+                }
+                HStack(spacing: 16) {
+                    MenuView(engine: longThing, preferences: preferences)
+                    MenuView(engine: longThing, preferences: changing)
+                    MenuView(engine: asking, preferences: login)
+                }
+            }.environment(\.colorScheme, scheme)
+            try render(things, "thing-" + suffix)
+            let thingCards = VStack(spacing: 14) {
+                HStack(spacing: 14) { card(thingDue); card(checkedDue) }
+                HStack(spacing: 14) { card(thingWalk); card(thingBack) }
+                HStack(spacing: 14) {
+                    card(thingDue, compact: true)
+                    card(thingWalk, compact: true)
+                    card(thingBack, compact: true)
+                }
+            }.environment(\.colorScheme, scheme)
+            try render(thingCards, "thing-card-" + suffix)
             let onboarding = HStack(spacing: 16) {
                 MenuView(engine: working, preferences: intro)
                 MenuView(engine: working, preferences: setup)
@@ -193,6 +255,8 @@ final class AppearanceTests: XCTestCase {
         model.compact = compact
         model.posture = engine.posture
         model.canUndoBreak = engine.canUndoBreak
+        model.thing = engine.oneThing
+        model.canKeepGoing = engine.oneThing.current != nil
         model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
         model.pickingSnooze = pickingSnooze
         return BreakCardView(model: model, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})

@@ -8,7 +8,7 @@ enum SoundChoice: String, CaseIterable {
 }
 
 final class Preferences: ObservableObject {
-    enum PanelPage { case timer, snooze, preview, welcome, setup }
+    enum PanelPage { case timer, snooze, change, preview, welcome, setup }
     enum Notice: Equatable {
         case login, message(String)
     }
@@ -24,6 +24,11 @@ final class Preferences: ObservableObject {
     @Published var corner = UserDefaults.standard.bool(forKey: "cornerCards") {
         didSet { UserDefaults.standard.set(corner, forKey: "cornerCards") }
     }
+    @Published var thingOnCard = UserDefaults.standard.object(forKey: "thingOnCard") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(thingOnCard, forKey: "thingOnCard") }
+    }
+    /// Kept here because the panel discards its view when it closes.
+    @Published var draft = ""
     @Published var login = SMAppService.mainApp.status == .enabled
     @Published var notice: Notice?
     @Published var page: PanelPage = .timer

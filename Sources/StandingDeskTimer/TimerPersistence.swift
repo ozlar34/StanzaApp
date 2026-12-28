@@ -19,6 +19,7 @@ extension TimerEngine {
         let snoozed: Bool?
         let appRunning: Bool?
         let quietUntil: Date?
+        let oneThing: OneThing?
 
         // JSON can hold dates far outside the range convertible to whole seconds.
         static func read(from url: URL) throws -> Self {
