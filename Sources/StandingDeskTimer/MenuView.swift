@@ -6,8 +6,8 @@ struct MenuView: View {
     @ObservedObject var preferences: Preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    static let size = NSSize(width: 400, height: 196)
-    static let cornerRadius: CGFloat = 18
+    static let size = NSSize(width: 284, height: 380)
+    static let cornerRadius: CGFloat = 20
     @State private var renamed = ""
     /// Red when the panel asks you to move, like the reminder itself.
     private var alert: Bool { preferences.page == .timer && canSnooze }
@@ -36,55 +36,42 @@ struct MenuView: View {
                 Group {
                     if changing || asking { thingForm } else { timer }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .overlay(alignment: .topTrailing) { options.padding(.top, -14).padding(.trailing, -14) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .topTrailing) { options.padding(.top, -17).padding(.trailing, -15) }
             }
         }
-        .padding(22)
-        .overlay(alignment: .topTrailing) {
-            if showsDial {
-                Dial(seconds: engine.currentSeconds, onBreak: away, theme: theme, paused: paused)
-                    .padding(.top, 16).padding(.trailing, 36)
-            }
-        }
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .padding(18)
+        .frame(width: Self.size.width, height: Self.size.height)
         .foregroundStyle(theme.ink).background(theme.ground)
         .overlay(shape.strokeBorder(theme.line, lineWidth: 1).allowsHitTesting(false))
     }
 
-    /// The forms and a notice need the whole width.
-    private var showsDial: Bool {
-        switch preferences.page {
-        case .timer, .choose, .change: return !changing && !asking && preferences.notice == nil
-        case .preview, .welcome, .setup: return false
-        }
-    }
-    private var dialRoom: CGFloat { showsDial ? 140 : 28 }
-
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(spacing: 6) {
             Text("Welcome to Stanza")
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted)
+            Spacer(minLength: 0)
+            Dial(seconds: 1100, onBreak: false, theme: theme, size: preferences.notice == nil ? 140 : 100, ring: false)
+            Spacer(minLength: 0)
+            title("Move every 25 minutes")
+            Text("Take a short break, or change between sitting and standing.")
                 .font(.system(size: 13.5)).foregroundStyle(theme.muted)
-            title("A little more movement")
-            Text("Every 25 minutes, take a five-minute break or change position.")
-                .font(.system(size: 13.5)).foregroundStyle(theme.muted)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let notice = preferences.notice { noticeBar(notice) }
-            HStack(spacing: 6) {
-                Button("Choose reminder") { preferences.page = .setup }
-                    .buttonStyle(CalmButton(theme: theme, kind: .main))
-                    .keyboardShortcut(.defaultAction)
-                Button("Use defaults") { preferences.page = .timer }
-                    .buttonStyle(CalmButton(theme: theme, kind: .plain))
-                    .help("Continue without changing settings")
-            }
+            Button("Choose reminder") { preferences.page = .setup }
+                .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
+                .keyboardShortcut(.defaultAction)
+            Button("Use defaults") { preferences.page = .timer }
+                .buttonStyle(CalmButton(theme: theme, kind: .plain))
+                .help("Continue without changing settings")
         }
     }
 
     private func title(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 24, weight: .semibold)).tracking(-0.4)
+            .font(.system(size: 21, weight: .semibold)).tracking(-0.4)
             .lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityAddTraits(.isHeader)
     }
@@ -97,7 +84,7 @@ struct MenuView: View {
         HStack(spacing: 8) {
             switch notice {
             case .message(let text):
-                Text(text)
+                Text(text).fixedSize(horizontal: false, vertical: true)
             case .login:
                 Text("Login needs approval.")
                 Button("Open Login Items", action: preferences.openLoginItems)
@@ -147,159 +134,167 @@ struct MenuView: View {
     private var thingForm: some View {
         let next = thing.finished != nil && !changing
         let empty = OneThing.clean(changing ? renamed : preferences.draft) == nil
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(spacing: 0) {
+            Text(clockCaption).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).lineLimit(1)
+                .padding(.horizontal, 24)
+            Spacer(minLength: 4)
+            RingClock(seconds: engine.currentSeconds, total: total, onBreak: away, theme: theme,
+                      size: preferences.notice == nil ? 116 : 90, paused: paused)
+            Spacer(minLength: 4)
             if next, preferences.notice == nil, let finished = thing.finished {
-                label(finished).padding(.trailing, 28).padding(.bottom, 6)
+                label(finished).padding(.bottom, 7)
             }
-            Text(changing ? "Change your one thing" : next ? "Nice. What’s next?" : "One thing you want to get done today")
-                .font(.system(size: 17, weight: .semibold)).tracking(-0.2)
+            Text(changing ? "Change your one thing" : next ? "Nice. What’s next?" : "One thing for today")
+                .font(.system(size: 18, weight: .semibold)).tracking(-0.3)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+                .padding(.bottom, 9)
             if changing {
                 ThingField(placeholder: "Your one thing", text: $renamed, theme: theme, onSubmit: saveChange)
                     .onAppear { renamed = thing.current ?? "" }
             } else {
-                ThingField(placeholder: next ? "The next one thing" : "Something you can finish today",
+                ThingField(placeholder: next ? "The next one thing" : "Something you can finish",
                            text: $preferences.draft, theme: theme, onSubmit: startThing)
                     .onAppear {
                         if preferences.draft.isEmpty { preferences.draft = thing.suggestion ?? "" }
                     }
             }
-            Spacer(minLength: 0)
-            if let notice = preferences.notice {
-                noticeBar(notice)
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 6) {
-                Button(changing || engine.state != .desk ? "Save" : next ? "Start" : "Start 25 min",
-                       action: changing ? saveChange : startThing)
-                    .buttonStyle(CalmButton(theme: theme, kind: .main))
-                    .disabled(empty)
-                if changing || !atDesk {
-                    Button("Cancel") { preferences.page = .timer }
-                        .buttonStyle(CalmButton(theme: theme, kind: .plain))
-                } else {
-                    Button(action: engine.takeBreak) { PostureIcon.away.panelImage }
-                        .buttonStyle(CalmButton(theme: theme, square: true))
-                        .accessibilityLabel("5 min break").help("Start a 5-minute break (⌘1)")
-                    Button(action: engine.switchPosture) { engine.posture.opposite.icon.panelImage }
-                        .buttonStyle(CalmButton(theme: theme, square: true))
-                        .accessibilityLabel(engine.postureAction).help(engine.postureAction)
-                    pauseAction.labelStyle(.iconOnly).buttonStyle(CalmButton(theme: theme, square: true))
-                    Button(next ? "Enough for today" : "Not today") {
-                        engine.setEnoughForToday(true)
-                        preferences.page = .timer
-                    }
+            if let notice = preferences.notice { noticeBar(notice).padding(.top, 8) }
+            Button(changing || engine.state != .desk ? "Save" : next ? "Start" : "Start 25 min",
+                   action: changing ? saveChange : startThing)
+                .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
+                .disabled(empty)
+                .padding(.top, 10).padding(.bottom, 6)
+            if changing || !atDesk {
+                Button("Cancel") { preferences.page = .timer }
                     .buttonStyle(CalmButton(theme: theme, kind: .plain))
-                    .help("Only movement reminders for the rest of the day")
+            } else {
+                Button(next ? "Enough for today" : "Not today") {
+                    engine.setEnoughForToday(true)
+                    preferences.page = .timer
                 }
+                .buttonStyle(CalmButton(theme: theme, kind: .plain))
+                .help("Only movement reminders for the rest of the day")
             }
         }
     }
 
+    private var total: Int { away ? engine.intervalSeconds : TimerEngine.deskDuration }
+
     private var timer: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             // Crossfade phase changes without animating each tick.
-            ZStack(alignment: .topLeading) {
+            ZStack {
                 headline.id(engine.caption).transition(.opacity)
             }
             .animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.16), value: engine.caption)
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+            RingClock(seconds: engine.currentSeconds, total: total, onBreak: away, theme: theme,
+                      size: ringSize, paused: paused)
+            Spacer(minLength: 4)
             detail
-            Spacer(minLength: 0)
-            if let notice = preferences.notice {
-                noticeBar(notice)
-                Spacer(minLength: 0)
-            }
+            Spacer(minLength: 4)
+            if let notice = preferences.notice { noticeBar(notice).padding(.bottom, 8) }
             toolbar
         }
     }
 
+    /// More buttons, smaller ring.
+    private var ringSize: CGFloat {
+        if preferences.notice != nil { return 116 }
+        return !paused && (away || engine.isBreakDue) ? 146 : 176
+    }
+
     @ViewBuilder private var headline: some View {
-        if engine.isOvertime {
-            VStack(alignment: .leading, spacing: 4) {
+        if engine.isOvertime && !paused {
+            VStack(spacing: 3) {
                 title(engine.caption)
-                Text(engine.reminderDismissed ? "No more prompts this interval."
-                     : away && !paused ? next ?? elapsed : elapsed)
-                    .font(.system(size: 13.5)).foregroundStyle(theme.muted).lineLimit(1)
+                if away {
+                    Text(elapsed).font(.system(size: 13)).foregroundStyle(theme.muted).lineLimit(1)
+                }
             }
-            .padding(.trailing, dialRoom)
+            .padding(.horizontal, 20)
         } else {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(clockCaption)
-                    .font(.system(size: 13.5)).foregroundStyle(theme.muted).lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.trailing, dialRoom)
-                ClockText(seconds: engine.currentSeconds, size: preferences.notice == nil ? 44 : 34, suffix: paused ? " remaining" : "")
-                    .foregroundStyle(paused ? theme.muted : theme.ink)
-            }
+            Text(clockCaption)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 24)
         }
     }
 
     private var clockCaption: String {
         if paused { return engine.caption }
+        if engine.isOvertime { return engine.caption }
         if away { return TimerEngine.until("On a break", engine.deadline) }
         return TimerEngine.until(engine.snoozed ? "Reminder" : "Break", engine.deadline, "at")
     }
 
     private var next: String? { thing.current.map { "Next: " + $0 } }
 
-    private var elapsed: String {
-        (away ? "Finished " : "Due ") + TimerEngine.ago(engine.currentSeconds)
-    }
+    private var elapsed: String { "Finished " + TimerEngine.ago(engine.currentSeconds) }
 
     /// The line between the clock and the buttons.
     @ViewBuilder private var detail: some View {
         if away {
-            if !engine.isOvertime, let next {
-                Text(next).font(.system(size: 14)).lineLimit(1).padding(.trailing, dialRoom)
-            }
+            if let next { Text(next).font(.system(size: 14)).lineLimit(1) }
         } else if let text = thing.shown {
-            label(text, edit: thing.current != nil && atDesk).padding(.trailing, dialRoom)
+            label(text, edit: thing.current != nil && atDesk)
         } else if atDesk {
             Button { engine.setEnoughForToday(false) } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .medium)).frame(width: 18, height: 18)
+                HStack(spacing: 7) {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .medium))
                     Text(thing.finished != nil ? "Choose the next thing" : "Choose one thing for today")
                         .font(.system(size: 14))
                 }
                 .foregroundStyle(theme.muted).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        } else if engine.pauseReason == .meeting {
+            Text("Goes on when the call ends.").font(.system(size: 13.5)).foregroundStyle(theme.muted)
         }
     }
 
     private var toolbar: some View {
-        HStack(spacing: 6) {
+        let quiet = CalmButton(theme: theme, wide: true)
+        let main = CalmButton(theme: theme, kind: .main, wide: true)
+        let plain = CalmButton(theme: theme, kind: .plain)
+        return VStack(spacing: 8) {
             if paused {
-                resumeAction.buttonStyle(CalmButton(theme: theme, kind: .main))
-                if !away { postureAction.buttonStyle(CalmButton(theme: theme)) }
-            } else if canSnooze {
-                ReminderActions(theme: theme, onSnooze: { engine.snooze(minutes: $0) }) {
-                    breakAction.buttonStyle(CalmButton(theme: theme, kind: .main))
-                    postureAction.buttonStyle(CalmButton(theme: theme))
+                HStack(spacing: 8) {
+                    resumeAction.buttonStyle(main)
+                    if !away { postureAction.buttonStyle(quiet) }
                 }
-            } else if engine.reminderDismissed {
-                breakAction.buttonStyle(CalmButton(theme: theme, kind: .main))
-                Button("Remind in 5 min") { engine.snooze() }
-                    .buttonStyle(CalmButton(theme: theme))
-                    .help("Snooze for 5 minutes (⌘5)")
-                Button("Restart 25 min", action: engine.restartTimer)
-                    .buttonStyle(CalmButton(theme: theme, kind: .plain))
+            } else if engine.isBreakDue {
+                HStack(spacing: 8) {
+                    breakAction.buttonStyle(main)
+                    if engine.reminderDismissed {
+                        Button("Restart 25", action: engine.restartTimer).buttonStyle(quiet)
+                            .help("Start a new 25-minute interval")
+                    } else {
+                        postureAction.buttonStyle(quiet)
+                    }
+                }
+                MinuteRow(title: "Snooze for", minutes: TimerEngine.snoozeMinutes, theme: theme) { engine.snooze(minutes: $0) }
             } else if away {
-                Button("Back to desk") { engine.backToDesk() }
-                    .buttonStyle(CalmButton(theme: theme)).help("Back to desk (⌘1)")
-                if engine.canUndoBreak {
-                    Button("Undo break", action: engine.undoBreak)
-                        .buttonStyle(CalmButton(theme: theme))
-                        .help("Restore the previous desk countdown (⌘Z)")
+                HStack(spacing: 8) {
+                    Button("Back to desk") { engine.backToDesk() }
+                        .buttonStyle(engine.isOvertime ? main : quiet).help("Back to desk (⌘1)")
+                    if engine.canUndoBreak {
+                        Button("Undo", action: engine.undoBreak)
+                            .buttonStyle(quiet)
+                            .accessibilityLabel("Undo break").help("Restore the previous desk countdown (⌘Z)")
+                    }
                 }
-                pauseAction.labelStyle(.titleOnly).buttonStyle(CalmButton(theme: theme, kind: .plain))
+                if !engine.isOvertime {
+                    MinuteRow(title: "Break for", minutes: TimerEngine.breakMinutes, selected: engine.intervalSeconds / 60,
+                              theme: theme, allowed: { engine.currentSeconds + $0 * 60 - engine.intervalSeconds > 0 }) { engine.setBreak(minutes: $0) }
+                }
             } else {
-                breakAction.buttonStyle(CalmButton(theme: theme))
-                postureAction.buttonStyle(CalmButton(theme: theme))
-                pauseAction.labelStyle(.titleOnly).buttonStyle(CalmButton(theme: theme, kind: .plain))
+                HStack(spacing: 8) {
+                    breakAction.buttonStyle(quiet)
+                    postureAction.buttonStyle(quiet)
+                }
+                pauseAction.labelStyle(.titleOnly).buttonStyle(plain)
             }
         }
     }
@@ -310,6 +305,7 @@ struct MenuView: View {
                 Button(command.title, action: command.perform)
                     .keyboardShortcut(KeyEquivalent(Character(command.key)))
             }
+            if atDesk && asking { Button(engine.postureAction, action: engine.switchPosture) }
             if !paused {
                 Menu("Pause for…") {
                     ForEach([15, 30, 60], id: \.self) { minutes in
@@ -388,7 +384,7 @@ struct MenuView: View {
                 Text("Break")
             }
         }
-        .help("Start a 5-minute break (⌘1)")
+        .help("Start a 5-minute break (⌘1). You can then make it 2 or 15.")
     }
 
     private var pauseAction: some View {
@@ -429,31 +425,30 @@ private struct ReminderSetup: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             Text("Choose your reminder")
-                .font(.system(size: 17, weight: .semibold)).tracking(-0.2)
+                .font(.system(size: 18, weight: .semibold)).tracking(-0.3)
                 .accessibilityAddTraits(.isHeader)
-            Text("You can change this anytime in the ⋯ menu.")
-                .font(.system(size: 12.5)).foregroundStyle(theme.muted).padding(.top, 2)
+            Text("You can change this later in the ⋯ menu.")
+                .font(.system(size: 12.5)).foregroundStyle(theme.muted).padding(.top, 3)
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 choice(compact: false)
                 choice(compact: true)
             }
             Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                Button("Get started") {
-                    preferences.chooseCorner(corner, cardVisible: cardVisible)
-                    if login != preferences.login { preferences.toggleLogin() }
-                    preferences.page = .timer
-                }
-                .buttonStyle(CalmButton(theme: theme, kind: .main))
-                .keyboardShortcut(.defaultAction)
-                Button("Back") { preferences.page = .welcome }
-                    .buttonStyle(CalmButton(theme: theme, kind: .plain))
-                Spacer(minLength: 0)
-                Toggle("Launch at login", isOn: $login).toggleStyle(.checkbox).font(.system(size: 13))
+            Toggle("Launch at login", isOn: $login).toggleStyle(.checkbox).font(.system(size: 13))
+            Spacer(minLength: 0)
+            Button("Get started") {
+                preferences.chooseCorner(corner, cardVisible: cardVisible)
+                if login != preferences.login { preferences.toggleLogin() }
+                preferences.page = .timer
             }
+            .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
+            .keyboardShortcut(.defaultAction)
+            .padding(.bottom, 6)
+            Button("Back") { preferences.page = .welcome }
+                .buttonStyle(CalmButton(theme: theme, kind: .plain))
         }
     }
 
@@ -461,22 +456,21 @@ private struct ReminderSetup: View {
         let selected = corner == compact
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button { corner = compact } label: {
-            HStack(spacing: 9) {
+            VStack(spacing: 9) {
                 ZStack(alignment: compact ? .topTrailing : .center) {
-                    RoundedRectangle(cornerRadius: 5).fill(theme.track)
-                    RoundedRectangle(cornerRadius: 2.5).fill(theme.accent)
-                        .frame(width: compact ? 14 : 22, height: compact ? 8 : 11)
-                        .padding(compact ? 3 : 0)
+                    RoundedRectangle(cornerRadius: 7).fill(theme.track)
+                    RoundedRectangle(cornerRadius: 3).fill(theme.slice)
+                        .frame(width: compact ? 15 : 26, height: compact ? 20 : 35)
+                        .padding(compact ? 5 : 0)
                 }
-                .frame(width: 42, height: 28)
+                .frame(width: 96, height: 62)
                 .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(spacing: 1) {
                     Text(compact ? "In the corner" : "In the middle").font(.system(size: 12.5, weight: .semibold))
                     Text(compact ? "Small card" : "Large card").font(.system(size: 11.5)).foregroundStyle(theme.muted)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(9).frame(maxWidth: .infinity)
+            .padding(10).frame(maxWidth: .infinity)
             .background(shape.fill(theme.quiet.opacity(selected ? 1 : 0)))
             .overlay(shape.strokeBorder(selected ? theme.main : theme.line, lineWidth: selected ? 1.5 : 1))
             .contentShape(shape)
@@ -498,16 +492,14 @@ private struct CornerPreview: View {
     }
 
     var body: some View {
-        HStack(spacing: 20) {
+        VStack(spacing: 11) {
+            Text("Corner card").font(.system(size: 18, weight: .semibold)).tracking(-0.3)
             BreakCardView(model: sample, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
-                .scaleEffect(0.62).frame(width: 213, height: 109)
+                .scaleEffect(0.7).frame(width: 166, height: 222)
                 .allowsHitTesting(false).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Corner card").font(.system(size: 17, weight: .semibold)).tracking(-0.2)
-                Toggle("Use it", isOn: $enabled).toggleStyle(.checkbox).font(.system(size: 13))
-                Button("Done", action: done)
-                    .buttonStyle(CalmButton(theme: .of(scheme), kind: .main)).keyboardShortcut(.defaultAction)
-            }
+            Toggle("Use it", isOn: $enabled).toggleStyle(.checkbox).font(.system(size: 13))
+            Button("Done", action: done)
+                .buttonStyle(CalmButton(theme: .of(scheme), kind: .main, wide: true)).keyboardShortcut(.defaultAction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

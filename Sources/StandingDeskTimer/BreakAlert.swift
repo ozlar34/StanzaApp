@@ -12,8 +12,8 @@ final class BreakAlertController {
     private var isShown = false
     private var openings = 0
 
-    static let cardSize = NSSize(width: 468, height: 196)
-    static let compactSize = NSSize(width: 344, height: 176)
+    static let cardSize = NSSize(width: 284, height: 380)
+    static let compactSize = NSSize(width: 236, height: 316)
     /// Room for the shadow around the card.
     private static let shadowInset: CGFloat = 44
     private var size: NSSize {
@@ -34,8 +34,9 @@ final class BreakAlertController {
     private func sync() {
         guard let kind = CardModel.visibleKind(for: engine) else { return close() }
         // A completed break shows no time, so it needs no new picture each second.
-        let seconds = max(0, engine.currentSeconds)
+        let seconds = kind == .onBreak ? max(0, engine.currentSeconds) : engine.currentSeconds
         if model.canUndoBreak != engine.canUndoBreak { model.canUndoBreak = engine.canUndoBreak }
+        if model.total != engine.intervalSeconds { model.total = engine.intervalSeconds }
         if model.until != engine.deadline { model.until = engine.deadline }
         if model.posture != engine.posture { model.posture = engine.posture }
         let thing = preferences.thingOnCard ? engine.oneThing : OneThing()
@@ -46,7 +47,7 @@ final class BreakAlertController {
             present()
         } else if model.kind != kind {
             model.show(kind, seconds: seconds)
-        } else if kind == .onBreak, model.seconds != seconds {
+        } else if model.seconds != seconds {
             model.seconds = seconds
         }
     }
@@ -147,6 +148,7 @@ final class BreakAlertController {
                 self.engine.switchPosture()
             },
             onSnooze: { [weak self] minutes in self?.engine.snooze(minutes: minutes) },
+            onLength: { [weak self] minutes in self?.engine.setBreak(minutes: minutes) },
             onBack: { [weak self] in self?.engine.backToDesk() },
             onClose: { [weak self] in self?.engine.dismiss() },
             onUndo: { [weak self] in self?.engine.undoBreak() },
@@ -172,6 +174,8 @@ final class CardModel: ObservableObject {
     @Published var compact = false
     @Published var posture: Posture = .sitting
     @Published var seconds = 0
+    /// The length of the break in seconds.
+    @Published var total = TimerEngine.awayDuration
     /// When the break ends.
     @Published var until: Date?
     @Published var canUndoBreak = false
@@ -207,6 +211,7 @@ struct BreakCardView: View {
     let onBreak: () -> Void
     let onPosture: () -> Void
     let onSnooze: (_ minutes: Int) -> Void
+    var onLength: (_ minutes: Int) -> Void = { _ in }
     let onBack: () -> Void
     let onClose: () -> Void
     var onUndo: () -> Void = {}
@@ -223,41 +228,28 @@ struct BreakCardView: View {
     private var theme: Theme { .of(scheme, alert: !onABreak) }
     private var next: String? { model.thing.current.map { "Next: " + $0 } }
 
-    private var dialSize: CGFloat { compact ? 88 : 112 }
-    /// Words stay left of the dial.
-    private var dialRoom: CGFloat { dialSize + (compact ? 18 : 22) }
-
     private var headline: String {
         complete ? "Break complete" : onABreak ? "On a break" : "Time to move"
     }
 
-    private var prompt: String {
-        if complete { return next ?? "Your timer starts when you type or move the mouse." }
-        return "Take five minutes to " + (model.posture == .sitting ? "stretch" : "rest") + " your legs."
-    }
-
     var body: some View {
-        ZStack(alignment: .leading) {
+        ZStack {
             content
                 .id(headline)
                 .transition(swap)
         }
         .animation(.default, value: headline)
-        .padding(compact ? 20 : 24)
-        .frame(width: size.width, height: size.height, alignment: .leading)
+        .padding(compact ? 15 : 18)
+        .frame(width: size.width, height: size.height)
         .foregroundStyle(theme.ink)
         .background(surface.animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.3), value: onABreak))
-        .overlay(alignment: .topTrailing) {
-            Dial(seconds: model.seconds, onBreak: onABreak, theme: theme, size: dialSize)
-                .padding(.top, compact ? 20 : 18).padding(.trailing, compact ? 30 : 34)
-        }
         .overlay(alignment: .topTrailing) { closeButton }
     }
 
     // The shadow belongs to the shape behind the words. A new second on the
     // clock then never draws the shadow again.
     private var surface: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let dark = scheme == .dark
         return shape.fill(theme.ground)
             .shadow(color: .black.opacity(dark ? 0.45 : 0.22), radius: 14, y: 8)
@@ -271,74 +263,66 @@ struct BreakCardView: View {
                     removal: .opacity.animation(.easeIn(duration: reduceMotion ? 0.05 : 0.11)))
     }
 
-    @ViewBuilder private var content: some View {
-        if complete {
-            title
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                if onABreak { countdown } else { title }
-                Spacer(minLength: 0)
-                if onABreak {
-                    if let next { Text(next).font(.system(size: 14)).lineLimit(1).padding(.trailing, dialRoom) }
-                } else if let thing = model.thing.shown {
-                    ThingLabel(text: thing, done: model.thing.current == nil, theme: theme,
-                               onCheck: onCheck, onUncheck: onUncheck)
-                        .padding(.trailing, dialRoom)
-                }
-                Spacer(minLength: 0)
-                actions
+    private var content: some View {
+        VStack(spacing: 0) {
+            if onABreak && !complete {
+                Text(TimerEngine.until(headline, model.until))
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                Text(headline)
+                    .font(.system(size: compact ? 18 : 21, weight: .semibold)).tracking(-0.4)
+                    .accessibilityAddTraits(.isHeader)
             }
+            if complete {
+                Text("Type or move the mouse to start.")
+                    .font(.system(size: 13)).foregroundStyle(theme.muted).padding(.top, 3)
+            }
+            Spacer(minLength: 4)
+            RingClock(seconds: model.seconds, total: onABreak ? model.total : TimerEngine.deskDuration,
+                      onBreak: onABreak, theme: theme, size: compact ? 124 : complete ? 176 : 152)
+            Spacer(minLength: 4)
+            if onABreak {
+                if let next { Text(next).font(.system(size: 14)).lineLimit(1) }
+            } else if let thing = model.thing.shown {
+                ThingLabel(text: thing, done: model.thing.current == nil, theme: theme,
+                           onCheck: onCheck, onUncheck: onUncheck)
+            }
+            Spacer(minLength: 4)
+            if !complete { actions }
         }
-    }
-
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(headline)
-                .font(.system(size: compact ? 22 : 26, weight: .semibold)).tracking(-0.4)
-                .accessibilityAddTraits(.isHeader)
-            Text(prompt)
-                .font(.system(size: 13.5)).foregroundStyle(theme.muted)
-                .lineLimit(compact || complete ? 3 : 2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.trailing, dialRoom)
-    }
-
-    private var countdown: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(TimerEngine.until("On a break", model.until))
-                .font(.system(size: 13.5)).foregroundStyle(theme.muted).lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.trailing, dialRoom)
-            ClockText(seconds: model.seconds, size: compact ? 38 : 44)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var actions: some View {
-        if onABreak {
-            HStack(spacing: 6) {
-                Button("Back to desk", action: onBack).buttonStyle(CalmButton(theme: theme))
-                if model.canUndoBreak {
-                    Button("Undo break", action: onUndo).buttonStyle(CalmButton(theme: theme))
-                        .help("Restore the previous desk countdown")
-                }
-                Button("Hide timer", action: onClose).buttonStyle(CalmButton(theme: theme, kind: .plain))
-            }
-        } else {
-            ReminderActions(theme: theme, compact: compact, onSnooze: onSnooze) {
-                Button(action: onBreak) {
-                    HStack(spacing: 6) {
-                        if !compact { PostureIcon.away.panelImage }
-                        Text("Break")
+        VStack(spacing: compact ? 7 : 10) {
+            if onABreak {
+                HStack(spacing: 8) {
+                    Button("Back to desk", action: onBack).buttonStyle(CalmButton(theme: theme, wide: true))
+                    if model.canUndoBreak {
+                        Button("Undo", action: onUndo).buttonStyle(CalmButton(theme: theme, wide: true))
+                            .accessibilityLabel("Undo break").help("Restore the previous desk countdown")
                     }
                 }
-                .buttonStyle(CalmButton(theme: theme, kind: .main))
-                .help("Start a 5-minute break")
-                Button(model.posture.alternative, action: onPosture)
-                    .buttonStyle(CalmButton(theme: theme))
-                    .help("Starts a new 25-minute interval")
-                    .accessibilityValue("Now " + model.posture.title.lowercased())
-                    .accessibilityHint("Starts a new 25-minute interval")
+                MinuteRow(title: "Break for", minutes: TimerEngine.breakMinutes, selected: model.total / 60, theme: theme,
+                          allowed: { model.seconds + $0 * 60 - model.total > 0 }, action: onLength)
+            } else {
+                HStack(spacing: 8) {
+                    Button(action: onBreak) {
+                        HStack(spacing: 6) {
+                            PostureIcon.away.panelImage
+                            Text("Break")
+                        }
+                    }
+                    .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
+                    .help("Start a 5-minute break. You can then make it 2 or 15.")
+                    Button(model.posture.alternative, action: onPosture)
+                        .buttonStyle(CalmButton(theme: theme, wide: true))
+                        .help("Starts a new 25-minute interval")
+                        .accessibilityValue("Now " + model.posture.title.lowercased())
+                        .accessibilityHint("Starts a new 25-minute interval")
+                }
+                MinuteRow(title: "Snooze for", minutes: TimerEngine.snoozeMinutes, theme: theme, action: onSnooze)
             }
         }
     }
@@ -348,11 +332,11 @@ struct BreakCardView: View {
             Image(systemName: "xmark")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(theme.muted)
-                .frame(width: 44, height: 44)
+                .frame(width: 36, height: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(4)
+        .padding(3)
         .accessibilityLabel(onABreak ? "Hide break timer" : "Dismiss reminder")
         .help(onABreak ? "Hide timer. The break continues in the menu bar." : "Dismiss for this interval. The timer stays overdue.")
         .accessibilityHint(onABreak ? "The break continues in the menu bar." : "No more prompts this interval. The timer stays overdue.")

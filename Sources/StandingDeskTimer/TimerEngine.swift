@@ -28,6 +28,7 @@ final class TimerEngine: ObservableObject {
     static let deskDuration = 1500
     static let awayDuration = 300
     static let snoozeMinutes = [5, 10, 15]
+    static let breakMinutes = [2, 5, 15]
     static let awayThreshold = TimeInterval(awayDuration)
     static let meetingGrace = 60
     static let meetingCaption = "Paused for a meeting"
@@ -129,6 +130,21 @@ final class TimerEngine: ObservableObject {
         undoInterval = previous
     }
 
+    /// Changes the length of this break only. The time already away still counts.
+    func setBreak(minutes: Int) {
+        guard canSetBreak(minutes: minutes), let end = deadline else { return }
+        deadline = end.addingTimeInterval(Double(minutes * 60 - intervalSeconds))
+        intervalSeconds = minutes * 60
+        currentSeconds = secondsRemaining(at: now())
+        saveState()
+    }
+
+    /// A length that is already over would end the break at once.
+    func canSetBreak(minutes: Int) -> Bool {
+        state == .away && Self.breakMinutes.contains(minutes)
+            && secondsRemaining(at: now()) + minutes * 60 - intervalSeconds > 0
+    }
+
     func undoBreak() {
         guard canUndoBreak, let previous = undoInterval else { return }
         let remaining = Int(previous.deadline.timeIntervalSince(now()).rounded(.up))
@@ -184,7 +200,10 @@ final class TimerEngine: ObservableObject {
     }
 
     func restartTimer() {
-        resetClock(activeMode == .away ? Self.awayDuration : Self.deskDuration)
+        let seconds = activeMode == .away ? intervalSeconds : Self.deskDuration
+        resetClock(seconds)
+        intervalSeconds = seconds
+        if isRunning { deadline = now().addingTimeInterval(Double(seconds)) }
         saveState()
     }
 

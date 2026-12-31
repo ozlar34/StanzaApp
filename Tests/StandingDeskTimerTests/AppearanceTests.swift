@@ -22,20 +22,21 @@ final class AppearanceTests: XCTestCase {
             panel.contentView = host
             panel.orderFrontRegardless()
             defer { panel.orderOut(nil); panel.contentView = nil }
-            let edge: CGFloat = compact ? 20 : 24
-            func click(_ x: CGFloat) async throws {
+            let edge: CGFloat = compact ? 15 : 18
+            let width = size.width - 2 * edge
+            func click(_ x: CGFloat, _ y: CGFloat = 17) async throws {
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     panel.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                        with: type, location: NSPoint(x: edge + x, y: edge + 18), modifierFlags: [],
+                        with: type, location: NSPoint(x: edge + x, y: edge + y), modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
                 }
                 try await Task.sleep(nanoseconds: 300_000_000)
             }
             try await Task.sleep(nanoseconds: 200_000_000)
-            for x in Self.snoozeCenters(compact: compact) { try await click(x) }
+            for part in [1.0, 3, 5] { try await click(width * part / 6) }
             XCTAssertEqual(minutes, [5, 10, 15])
-            try await click(20)
+            try await click(width / 4, compact ? 80 : 84)
             XCTAssertEqual(breaks, 1)
         }
     }
@@ -255,9 +256,6 @@ final class AppearanceTests: XCTestCase {
         }
     }
 
-    /// From the left edge of the first button.
-    private static func snoozeCenters(compact: Bool) -> [CGFloat] { compact ? [203, 234, 270] : [232, 270, 325] }
-
     private func card(_ engine: TimerEngine, seconds: Int? = nil, compact: Bool = false) -> some View {
         let model = CardModel()
         model.compact = compact
@@ -266,6 +264,7 @@ final class AppearanceTests: XCTestCase {
         model.thing = engine.oneThing
         model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
         model.until = engine.deadline
+        model.total = engine.intervalSeconds
         return BreakCardView(model: model, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
     }
 

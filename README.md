@@ -13,15 +13,15 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 - **At your desk** choose Stand up or Sit down. Adjusting your posture before a reminder keeps the countdown. Stanza uses your selection and never measures your posture.
 - **After 25 minutes** choose Break, Stand instead or Sit instead. Changing position when a reminder is due starts a fresh 25 minutes. Snooze (5, 10 or 15 min) counts from the moment you click. The card is red, so it stands out. The screens behind it stay as they are.
-- **When you're busy** the reminder stays up while you're at your desk. Choose +5, +10 or +15 in either view to be asked again in that many minutes. Closing with × silences this interval. The panel then offers Remind in 5 min or Restart 25 min. A plus sign in the menu bar shows time past zero.
-- **On a break** the dial turns blue and counts down five minutes. Return earlier with Back to desk or stay away longer. After five minutes, the next input starts desk time. Closing the card hides it while the clock continues. Choose **⋯ → Show break timer** to bring it back.
+- **When you're busy** the reminder stays up while you're at your desk. Choose 5, 10 or 15 under **Snooze for** in either view to be asked again in that many minutes. Closing with × silences this interval. The panel then offers the snooze times or Restart 25. A plus sign in the menu bar shows time past zero.
+- **On a break** the ring turns blue and counts down five minutes. Choose 2, 5 or 15 minutes under **Break for** to change the length of this break. The time you were already away counts. Return earlier with Back to desk or stay away longer. When the break is over, the next input starts desk time. Closing the card hides it while the clock continues. Choose **⋯ → Show break timer** to bring it back.
 - **Started a break by mistake?** For the first 10 seconds of an early break, Undo break restores the original desk or snooze deadline. A pause, lock, restart or relaunch ends the undo window.
 - **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return. A running walk continues across sleep.
 - **Without locking**, five minutes of inactivity can also count as a break before a reminder appears. Once visible, the reminder stays up through inactivity. Apps keeping the display awake can suppress this check. Quiet reading can look like an absence. Stanza reads an idle counter and cannot tell whether you exercised.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
-  <img src="docs/card-light.png" alt="A red reminder with Break, Stand instead and snooze times, a break countdown on a blue dial and a completed break">
+  <img src="docs/card-light.png" alt="A red reminder with Break, Stand instead and snooze times, a break countdown in a blue ring and a completed break">
 </picture>
 
 ## One thing for today
@@ -87,7 +87,7 @@ Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/s
 
 ## Look and cost
 
-Stanza looks like a kitchen timer (chosen by Oguz on 31 December 2026). The slice on the dial is the time left: red at the desk, blue on a break, grey when paused. A full dial is 25 minutes at the desk or 5 minutes of break. Above the clock stands the time of your next break. The surface is white or dark grey while you work and red only when it is time to move. The colours live in `Theme.swift`, the dial and buttons in `CalmControls.swift`. Nothing moves except the clock, the dial and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
+Stanza looks like a kitchen timer (chosen by Oguz on 31 December 2026). The panel and the cards are tall, with the time inside a ring. The coloured part of the ring is the time left: red at the desk, blue on a break, grey when paused. A full ring is 25 minutes at the desk or the whole break. Above it stands the time of your next break. Small dials beside the snooze and break times stand for minutes, so the word is not needed. The surface is white or dark grey while you work and red only when it is time to move. The colours live in `Theme.swift`, the dial and buttons in `CalmControls.swift`. Nothing moves except the clock, the dial and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
 
 Stanza checks the system (Teams call, lock, display) every five seconds, and once more right before a reminder. macOS also reports lock, sleep and wake itself. In a sample of 31 December 2026, asking Core Audio about every process took 95% of the timer work and kept the sound service of macOS busy, so Stanza asks only while Teams is open. It remembers whether Teams is open until macOS reports that an app started or ended. Most of what is left is macOS drawing the seconds in the menu bar.
 

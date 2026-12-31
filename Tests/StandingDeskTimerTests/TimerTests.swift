@@ -734,6 +734,35 @@ final class TimerTests: XCTestCase {
         XCTAssertTrue(closed)
     }
 
+    func testBreakLengthKeepsTheTimeAlreadyAway() {
+        engine.setBreak(minutes: 15)
+        XCTAssertEqual(engine.state, .desk)
+        engine.takeBreak()
+        advance(30)
+        engine.setBreak(minutes: 15)
+        XCTAssertEqual(engine.currentSeconds, 870)
+        XCTAssertEqual(engine.remainingFraction, 870.0 / 900)
+        engine.setBreak(minutes: 2)
+        XCTAssertEqual(engine.currentSeconds, 90)
+        engine.setBreak(minutes: 7)
+        XCTAssertEqual(engine.intervalSeconds, 120)
+        engine.setBreak(minutes: 5)
+        advance(120)
+        XCTAssertFalse(engine.canSetBreak(minutes: 2))
+        engine.setBreak(minutes: 2)
+        XCTAssertEqual(engine.currentSeconds, 150)
+        engine.setBreak(minutes: 15)
+        engine.restartTimer()
+        XCTAssertEqual(engine.currentSeconds, 900)
+        engine.pause()
+        engine.restartTimer()
+        engine.start()
+        XCTAssertEqual(engine.currentSeconds, 900)
+        engine.backToDesk()
+        engine.takeBreak()
+        XCTAssertEqual(engine.currentSeconds, 300)
+    }
+
     func testStateErrorRecovery() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("invalid".utf8).write(to: directory.appendingPathComponent("state.json"))

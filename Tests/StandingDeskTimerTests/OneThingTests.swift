@@ -193,14 +193,14 @@ final class OneThingTests: XCTestCase {
         panel.makeKey()
         defer { panel.orderOut(nil); panel.contentView = nil }
         try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertTrue(panel.isOverText(at: NSPoint(x: 150, y: MenuView.size.height - 90)))
-        XCTAssertFalse(panel.isOverText(at: NSPoint(x: 80, y: MenuView.size.height - 156)))
+        XCTAssertTrue(panel.isOverText(at: NSPoint(x: 150, y: MenuView.size.height - 268)))
+        XCTAssertFalse(panel.isOverText(at: NSPoint(x: 80, y: MenuView.size.height - 313)))
 
         engine.startThing("Draft")
         try await Task.sleep(nanoseconds: 300_000_000)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let click = try XCTUnwrap(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: 31, y: MenuView.size.height - 114), modifierFlags: [],
+                with: type, location: NSPoint(x: 119, y: MenuView.size.height - 263), modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             panel.sendEvent(click)
