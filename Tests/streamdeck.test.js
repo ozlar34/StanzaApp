@@ -25,20 +25,33 @@ test("app quit and stale state show a launch key", () => {
   assert.equal(read({ savedAt: appleNow - 29.99 }).mode, "standing");
 });
 
-test("pause retains posture and away is distinct", () => {
+test("pause retains posture, meeting shows camera, and away is distinct", () => {
   const paused = read({ wasPaused: true });
   assert.equal(paused.phase, "standing");
   assert.equal(paused.secondsLeft, 100);
+  assert.equal(paused.meeting, undefined);
   assert.equal(read({ state: "standing" }).mode, "away");
   assert.equal(keySvg(paused).match(/<g transform=/g).length, 2);
+
+  const inCall = read({ wasPaused: true, pauseReason: "meeting" });
+  assert.equal(inCall.meeting, true);
+  assert.equal(keySvg(inCall).match(/<g transform=/g).length, 1);
+  assert.match(keySvg(inCall), /width="14" height="12"/);
 });
 
-test("time format and completed break color", () => {
-  const svg = keySvg({ mode: "away", secondsLeft: -3723, total: 300 });
-  assert.match(svg, />\+1:02:03</);
-  assert.match(svg, /#9AB5FF/);
-  assert.match(keySvg({ mode: "sitting", secondsLeft: -120, total: 1500 }), />\+02:00</);
-  assert.match(keySvg({ mode: "sitting", secondsLeft: 120, total: 1500 }), />02:00</);
+test("time format and kitchen-timer colours", () => {
+  const doneSvg = keySvg({ mode: "away", secondsLeft: -3723, total: 300 });
+  assert.match(doneSvg, />\+1:02:03</);
+  assert.match(doneSvg, /#5B8DEF/);
+  assert.match(doneSvg, /M20 6 9 17l-5-5/);
+
+  const dueSvg = keySvg({ mode: "sitting", secondsLeft: -120, total: 1500 });
+  assert.match(dueSvg, />\+02:00</);
+  assert.match(dueSvg, /fill="#C7331C"/);
+
+  const deskSvg = keySvg({ mode: "sitting", secondsLeft: 120, total: 1500 });
+  assert.match(deskSvg, />02:00</);
+  assert.match(deskSvg, /#EE4F35/);
 });
 
 test("bad or future-dated saves show the launch key", () => {
@@ -63,7 +76,7 @@ test("legacy saves without optional flags or posture still work", () => {
 test("a deadline at zero agrees with the due key", () => {
   const view = read({ deadline: appleNow });
   assert.equal(view.secondsLeft, 0);
-  assert.match(keySvg(view), /#FFA23A/);
+  assert.match(keySvg(view), /fill="#C7331C"/);
 });
 
 test("the key looks again when the shown second ends", () => {

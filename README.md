@@ -81,7 +81,7 @@ ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
   ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
 ```
 
-The key shows posture in indigo, a due reminder or walk in amber, a completed walk in blue and a pause in grey. Press to pause or resume during ordinary work, start a break when due or return during a break. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
+The key matches Stanza's kitchen-timer colours: red at the desk, a solid red card when a break is due, blue on a break (with a checkmark when done) and grey when paused (with a camera icon during calls). Press to pause or resume during ordinary work, start a break when due or return during a break. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
 
 Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline about once a second, only while its key is on screen, and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
 

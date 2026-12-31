@@ -27,7 +27,9 @@ function keyState(saved, unixSeconds) {
   const mode = saved.state === "standing" ? "away" :
     saved.posture === "standing" ? "standing" : "sitting";
   if (saved.wasPaused || !saved.isRunning) {
-    return { mode: "paused", phase: mode, secondsLeft: saved.currentSeconds, total };
+    const paused = { mode: "paused", phase: mode, secondsLeft: saved.currentSeconds, total };
+    if (saved.pauseReason === "meeting") paused.meeting = true;
+    return paused;
   }
   const deadline = saved.deadline ?? saved.savedAt + saved.currentSeconds;
   if (!Number.isFinite(deadline)) return OFF;
