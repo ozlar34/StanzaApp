@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusWatcher: AnyCancellable?
     private var sawLock = false
     private var displayHeld = false
+    private var asleep = false
     private var beats = 0
     private var shownStatus: Status?
     private var lastAnnouncement = ""
@@ -81,9 +82,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func heartbeat() {
-        if beats % 5 == 0 { checkSystem() }
+        // Look again right before a card or a chime, so none lands in a call that just began.
+        if beats % 5 == 0 || engine.isAboutToPrompt { checkSystem() }
         beats += 1
-        engine.tick(idle: Self.secondsSinceLastInput(), displayHeld: displayHeld, locked: sawLock)
+        let idle = engine.isRunning ? Self.secondsSinceLastInput() : 0
+        // The same before an absence counts as a break.
+        if !displayHeld && idle >= TimerEngine.awayThreshold - 1 { displayHeld = Self.displaySleepPrevented() }
+        engine.tick(idle: idle, displayHeld: displayHeld, locked: sawLock)
     }
 
     /// These questions go to other processes, so ask every five seconds.
@@ -110,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Screen lock / unlock. These names are not in Apple's public docs but
         // are widely used and need no entitlement.
         let dnc = DistributedNotificationCenter.default()
-        dnc.addObserver(self, selector: #selector(systemDidSleep(_:)),
+        dnc.addObserver(self, selector: #selector(screenDidLock(_:)),
                         name: Notification.Name("com.apple.screenIsLocked"), object: nil)
         dnc.addObserver(self, selector: #selector(screenDidUnlock(_:)),
                         name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
@@ -119,8 +124,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func systemDidSleep(_ notification: Notification) {
         // Keep the observable engine on the main thread.
         DispatchQueue.main.async { [weak self] in
-            self?.engine.systemPause(idleSeconds: Self.displaySleepPrevented() ? 0 : Self.secondsSinceLastInput())
+            self?.asleep = true
+            self?.pauseForSystem()
         }
+    }
+
+    @objc private func screenDidLock(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            // The regular check then resumes the timer if the unlock report gets lost.
+            self?.sawLock = true
+            self?.pauseForSystem()
+        }
+    }
+
+    private func pauseForSystem() {
+        engine.systemPause(idleSeconds: Self.displaySleepPrevented() ? 0 : Self.secondsSinceLastInput())
     }
 
     @objc private func screenDidUnlock(_ notification: Notification) {
@@ -131,9 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func systemDidWake(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.asleep = false }
         // Give the lock screen a moment to come up before checking it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, !Self.isSessionLocked() else { return }
+            guard let self, !self.asleep, !Self.isSessionLocked() else { return }
             self.sawLock = false
             self.engine.systemResume()
         }

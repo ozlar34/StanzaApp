@@ -26,7 +26,7 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 ## One thing for today
 
-- **Choose** one thing you want to get done today and press Start. It begins a fresh 25 minutes and stays above the clock. **Not today** leaves only the movement timer until tomorrow. Changed your mind? Use **⋯ → Choose one thing for today…**.
+- **Choose** one thing you want to get done today and press Start. It begins a fresh 25 minutes and stays below the clock. **Not today** leaves only the movement timer until tomorrow. Changed your mind? Use **⋯ → Choose one thing for today…**.
 - **When 25 minutes are over**, choose Break, change position or Snooze. Your one thing stays on the reminder and keeps its place after a snooze.
 - **Check it** with the circle in the panel or on the reminder. Stanza asks what's next, or choose **Enough for today**. The clock keeps running, so checking off small things never postpones your break. Click the check again to undo it.
 - **Click its name** to change it without touching the clock.
@@ -38,7 +38,7 @@ Reminders can appear in screen sharing. Turn off **⋯ → Show your one thing o
 
 On macOS 14.2 or newer, Stanza checks for active audio input from the Microsoft Teams desktop app. It reads Core Audio activity flags and process identifiers locally. It never records audio or accesses your calendar. Opening Teams alone does not pause the clock.
 
-While a call is detected, Stanza freezes the timer and suppresses cards and chimes. After 15 seconds without the signal it resumes, with a minute of grace before a desk reminder. **Resume now** overrides the current detected call. You can turn detection off in the ⋯ menu.
+While a call is detected, Stanza freezes the timer and suppresses cards and chimes. It can take five seconds to notice a call, but Stanza looks again right before a reminder. After 15 to 20 seconds without the signal it resumes, with a minute of grace before a desk reminder. **Resume now** overrides the current detected call. You can turn detection off in the ⋯ menu.
 
 This is an estimate. Device tests can trigger a pause. Browser calls, muted calls and listen-only meetings may go undetected. **Cards can appear in screen sharing or recordings.** Before a presentation or when detection isn't available, use **⋯ → Pause for…** and choose 15, 30 or 60 minutes. An indefinite manual pause survives relaunch and stays paused until you resume.
 
@@ -83,13 +83,13 @@ ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
 
 The key shows posture in indigo, a due reminder or walk in amber, a completed walk in blue and a pause in grey. Press to pause or resume during ordinary work, start a break when due or return during a break. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
 
-Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline once a second, only while its key is on screen, and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
+Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline about once a second, only while its key is on screen, and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
 
 ## Look and cost
 
-The colours, letters and shapes come from Eave: white and grey while you work, violet only when it is time to move. They live in `Theme.swift` and `CalmControls.swift`. Nothing moves except the clock and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
+The colours, letters and shapes come from Eave: white and grey while you work, a violet card only when it is time to move. They live in `Theme.swift` and `CalmControls.swift`. Nothing moves except the clock and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
 
-Stanza checks the system (Teams call, lock, display) every five seconds, not every second. Asking Core Audio about every process is by far the most expensive of these, so `TeamsMonitor` asks only while Teams is open.
+Stanza checks the system (Teams call, lock, display) every five seconds, and once more right before a reminder. macOS also reports lock, sleep and wake itself. In a sample of 31 December 2026, asking Core Audio about every process took 95% of the timer work, so `TeamsMonitor` asks only while Teams is open.
 
 ## Development
 

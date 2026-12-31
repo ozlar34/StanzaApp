@@ -4,11 +4,22 @@ import CoreAudio
 /// Read input activity flags only. No audio streams, window titles, or calendar access.
 /// Release slowly so a short change of input device doesn't end a meeting.
 struct TeamsMonitor {
-    private var lastActive: Date?
+    private var inCall = false
+    private var silentSince: Date?
 
+    /// Count from the first silent look, not from the last active one: with a look
+    /// every five seconds, up to five of the fifteen would otherwise be the call itself.
     mutating func update(inputActive: Bool, now: Date) -> Bool {
-        if inputActive { lastActive = now }
-        return lastActive.map { now.timeIntervalSince($0) < 15 } ?? false
+        if inputActive {
+            inCall = true
+            silentSince = nil
+        } else if inCall {
+            let since = silentSince ?? now
+            silentSince = since
+            // Half a second of room for a timer that fires a little early.
+            if now.timeIntervalSince(since) >= 14.5 { inCall = false }
+        }
+        return inCall
     }
 
     static func isTeams(_ id: String) -> Bool {

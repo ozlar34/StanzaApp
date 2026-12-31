@@ -10,6 +10,7 @@ final class BreakAlertController {
     private let model = CardModel()
     private var watcher: AnyCancellable?
     private var isShown = false
+    private var openings = 0
 
     static let cardSize = NSSize(width: 468, height: 196)
     static let compactSize = NSSize(width: 344, height: 176)
@@ -32,18 +33,20 @@ final class BreakAlertController {
 
     private func sync() {
         guard let kind = CardModel.visibleKind(for: engine) else { return close() }
+        // A completed break shows no time, so it needs no new picture each second.
+        let seconds = max(0, engine.currentSeconds)
         if model.canUndoBreak != engine.canUndoBreak { model.canUndoBreak = engine.canUndoBreak }
         if model.posture != engine.posture { model.posture = engine.posture }
         let thing = preferences.thingOnCard ? engine.oneThing : OneThing()
         if model.thing != thing { model.thing = thing }
         if !isShown {
             model.compact = preferences.corner
-            model.show(kind, seconds: engine.currentSeconds)
+            model.show(kind, seconds: seconds)
             present()
         } else if model.kind != kind {
-            model.show(kind, seconds: engine.currentSeconds)
-        } else if kind == .onBreak, model.seconds != engine.currentSeconds {
-            model.seconds = engine.currentSeconds
+            model.show(kind, seconds: seconds)
+        } else if kind == .onBreak, model.seconds != seconds {
+            model.seconds = seconds
         }
     }
 
@@ -52,6 +55,8 @@ final class BreakAlertController {
         self.panel = panel
         panel.setContentSize(size)
         isShown = true
+        openings += 1
+        let opening = openings
 
         // The screen under the mouse is the one you are looking at.
         let mouse = NSEvent.mouseLocation
@@ -70,7 +75,7 @@ final class BreakAlertController {
         fade(to: 1, duration: 0.48)
         // Don't intercept clicks intended for the application underneath on arrival.
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.08 : 0.26)) { [weak self] in
-            guard let self, self.isShown, self.panel === panel else { return }
+            guard let self, self.isShown, self.openings == opening else { return }
             panel.ignoresMouseEvents = false
         }
     }
@@ -325,6 +330,7 @@ struct BreakCardView: View {
                 Button(model.posture.alternative, action: onPosture)
                     .buttonStyle(CalmButton(theme: theme))
                     .help("Starts a new 25-minute interval")
+                    .accessibilityValue("Now " + model.posture.title.lowercased())
                     .accessibilityHint("Starts a new 25-minute interval")
             }
             .animation(.easeInOut(duration: 0.12), value: model.pickingSnooze)

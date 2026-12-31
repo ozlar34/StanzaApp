@@ -77,6 +77,11 @@ final class TimerEngine: ObservableObject {
     var isOvertime: Bool { currentSeconds <= 0 }
     var isBreakDue: Bool { state == .desk && isOvertime }
     var reminderDismissed: Bool { isBreakDue && nextReminder == nil }
+    /// A card or a chime can come with the next tick.
+    var isAboutToPrompt: Bool {
+        guard isRunning, !reminderVisible, currentSeconds <= 1 else { return false }
+        return activeMode == .desk ? nextReminder != nil : currentSeconds > 0
+    }
     var canUndoBreak: Bool {
         guard state == .away, let undoInterval else { return false }
         return now() < undoInterval.expires

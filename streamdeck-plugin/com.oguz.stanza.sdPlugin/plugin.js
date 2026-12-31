@@ -15,16 +15,16 @@ const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
-const visible = new Map(); // key context -> last { mode, image } sent
+const visible = new Map(); // key context -> last { mode, look } sent
 let timer = null; // runs only while a key is on screen
 
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 const log = (message) => send({ event: "logMessage", payload: { message: `[stanza] ${message}` } });
 
-function readStanzaState() {
+function readStanzaState(now = Date.now() / 1000) {
   try {
     const saved = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    return { view: keyState(saved, Date.now() / 1000), saved };
+    return { view: keyState(saved, now), saved };
   } catch {
     return { view: { mode: "off" } };
   }
@@ -33,13 +33,18 @@ function readStanzaState() {
 function refresh() {
   clearTimeout(timer);
   if (!visible.size) return;
-  const { view, saved } = readStanzaState();
-  timer = setTimeout(refresh, nextLook(saved, Date.now() / 1000));
-  const image = `data:image/svg+xml;base64,${Buffer.from(keySvg(view)).toString("base64")}`;
+  const now = Date.now() / 1000; // one time for both, or a second could be skipped
+  const { view, saved } = readStanzaState(now);
+  timer = setTimeout(refresh, nextLook(saved, now));
+  const look = JSON.stringify(view);
+  let image;
   for (const [context, last] of visible) {
     if (last.mode !== view.mode) log(`key -> ${view.mode}`);
-    if (last.image !== image) send({ event: "setImage", context, payload: { image } });
-    visible.set(context, { mode: view.mode, image });
+    if (last.look !== look) {
+      image ??= `data:image/svg+xml;base64,${Buffer.from(keySvg(view)).toString("base64")}`;
+      send({ event: "setImage", context, payload: { image } });
+    }
+    visible.set(context, { mode: view.mode, look });
   }
 }
 
@@ -73,7 +78,10 @@ ws.onmessage = ({ data }) => {
     send({ event: "setTitle", context, payload: { title: "" } });
     refresh();
   }
-  else if (event === "willDisappear") visible.delete(context);
+  else if (event === "willDisappear") {
+    visible.delete(context);
+    refresh();
+  }
   else if (event === "keyDown") onKeyDown(context);
 };
 ws.onclose = () => process.exit(0); // Stream Deck restarts plugins as needed

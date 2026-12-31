@@ -467,8 +467,35 @@ final class TimerTests: XCTestCase {
         var monitor = TeamsMonitor()
         XCTAssertFalse(monitor.update(inputActive: false, now: date))
         XCTAssertTrue(monitor.update(inputActive: true, now: date))
-        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(10)))
-        XCTAssertFalse(monitor.update(inputActive: false, now: date.addingTimeInterval(15)))
+        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(5)))
+        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(15)), "Only ten silent seconds")
+        // A short interruption starts the count again.
+        XCTAssertTrue(monitor.update(inputActive: true, now: date.addingTimeInterval(16)))
+        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(20)))
+        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(30)))
+        XCTAssertFalse(monitor.update(inputActive: false, now: date.addingTimeInterval(35)))
+    }
+
+    func testAboutToPromptJustBeforeACardOrChime() {
+        XCTAssertFalse(engine.isAboutToPrompt)
+        advance(1498)
+        XCTAssertFalse(engine.isAboutToPrompt)
+        advance(1)
+        XCTAssertTrue(engine.isAboutToPrompt)
+        // Overdue without a card, because nobody is there: it can come any second.
+        advance(5, idle: 100)
+        XCTAssertFalse(engine.reminderVisible)
+        XCTAssertTrue(engine.isAboutToPrompt)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertFalse(engine.isAboutToPrompt)
+        engine.dismiss()
+        XCTAssertFalse(engine.isAboutToPrompt)
+        engine.takeBreak()
+        advance(299, idle: 299)
+        XCTAssertTrue(engine.isAboutToPrompt)
+        advance(1, idle: 300)
+        XCTAssertFalse(engine.isAboutToPrompt)
     }
 
     func testUpgradeOfOverdueTimerIsQuiet() throws {

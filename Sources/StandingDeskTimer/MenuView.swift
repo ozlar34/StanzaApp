@@ -12,7 +12,6 @@ struct MenuView: View {
     /// Violet when the panel asks you to move, like the reminder itself.
     private var glow: Bool {
         switch preferences.page {
-        case .welcome: return true
         case .timer, .snooze: return canSnooze
         default: return false
         }
@@ -201,8 +200,12 @@ struct MenuView: View {
             }
             .animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.16), value: engine.caption)
             Spacer(minLength: 0)
-            if let notice = preferences.notice { noticeBar(notice) } else { detail }
+            detail
             Spacer(minLength: 0)
+            if let notice = preferences.notice {
+                noticeBar(notice)
+                Spacer(minLength: 0)
+            }
             toolbar
         }
     }
@@ -225,7 +228,7 @@ struct MenuView: View {
                 }
                 .font(.system(size: 13.5)).foregroundStyle(theme.muted)
                 .padding(.trailing, 28)
-                ClockText(seconds: engine.currentSeconds, suffix: paused ? " remaining" : "")
+                ClockText(seconds: engine.currentSeconds, size: preferences.notice == nil ? 44 : 34, suffix: paused ? " remaining" : "")
                     .foregroundStyle(paused ? theme.muted : theme.ink)
             }
         }

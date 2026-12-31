@@ -129,8 +129,6 @@ final class AppearanceTests: XCTestCase {
         welcomeNotice.notice = .message("⌃⇧⌘S unavailable. Shortcut disabled.")
         let dismissed = timer(1570)
         dismissed.dismiss()
-        let early = timer(1200)
-        early.takeBreak()
         let choosing = Preferences()
         choosing.page = .snooze
         let preview = Preferences()
@@ -161,6 +159,9 @@ final class AppearanceTests: XCTestCase {
         checked.checkThing()
         let checkedDue = chosen(timer(1514))
         checkedDue.checkThing()
+        // Last, because Undo break lasts ten seconds of this clock.
+        let early = timer(1200)
+        early.takeBreak()
         for engine in [working, due, standing, walk, early, finished, dismissed] {
             engine.setEnoughForToday(true)
         }
