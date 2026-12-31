@@ -22,7 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusWatcher: AnyCancellable?
     private var sawLock = false
     private var displayHeld = false
-    private var asleep = false
+    /// Counts sleep and wake reports, so a delayed answer to an old one does nothing.
+    private var powerReports = 0
     private var beats = 0
     private var shownStatus: Status?
     private var lastAnnouncement = ""
@@ -85,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Look again right before a card or a chime, so none lands in a call that just began.
         if beats % 5 == 0 || engine.isAboutToPrompt { checkSystem() }
         beats += 1
-        let idle = engine.isRunning ? Self.secondsSinceLastInput() : 0
+        let idle = Self.secondsSinceLastInput()
         // The same before an absence counts as a break.
         if !displayHeld && idle >= TimerEngine.awayThreshold - 1 { displayHeld = Self.displaySleepPrevented() }
         engine.tick(idle: idle, displayHeld: displayHeld, locked: sawLock)
@@ -124,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func systemDidSleep(_ notification: Notification) {
         // Keep the observable engine on the main thread.
         DispatchQueue.main.async { [weak self] in
-            self?.asleep = true
+            self?.powerReports += 1
             self?.pauseForSystem()
         }
     }
@@ -149,12 +150,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func systemDidWake(_ notification: Notification) {
-        DispatchQueue.main.async { [weak self] in self?.asleep = false }
-        // Give the lock screen a moment to come up before checking it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, !self.asleep, !Self.isSessionLocked() else { return }
-            self.sawLock = false
-            self.engine.systemResume()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.powerReports += 1
+            let report = self.powerReports
+            // Give the lock screen a moment to come up before checking it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.powerReports == report, !Self.isSessionLocked() else { return }
+                self.sawLock = false
+                self.engine.systemResume()
+            }
         }
     }
 

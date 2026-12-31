@@ -480,8 +480,14 @@ final class TimerTests: XCTestCase {
         XCTAssertFalse(engine.isAboutToPrompt)
         advance(1498)
         XCTAssertFalse(engine.isAboutToPrompt)
-        advance(1)
+        // A late tick: the engine still shows two seconds.
+        date.addTimeInterval(1)
         XCTAssertTrue(engine.isAboutToPrompt)
+        engine.pause(minutes: 15)
+        XCTAssertFalse(engine.isAboutToPrompt)
+        date.addTimeInterval(900)
+        XCTAssertTrue(engine.isAboutToPrompt, "The pause ends with the next tick")
+        engine.start()
         // Overdue without a card, because nobody is there: it can come any second.
         advance(5, idle: 100)
         XCTAssertFalse(engine.reminderVisible)

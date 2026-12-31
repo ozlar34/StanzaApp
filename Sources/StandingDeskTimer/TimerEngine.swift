@@ -79,7 +79,9 @@ final class TimerEngine: ObservableObject {
     var reminderDismissed: Bool { isBreakDue && nextReminder == nil }
     /// A card or a chime can come with the next tick.
     var isAboutToPrompt: Bool {
-        guard isRunning, !reminderVisible, currentSeconds <= 1 else { return false }
+        // Use the time of now, because the last tick can be late.
+        if pauseReason == .timed { return pausedUntil.map { $0.timeIntervalSince(now()) <= 1 } ?? false }
+        guard isRunning, !reminderVisible, secondsRemaining(at: now()) <= 1 else { return false }
         return activeMode == .desk ? nextReminder != nil : currentSeconds > 0
     }
     var canUndoBreak: Bool {
