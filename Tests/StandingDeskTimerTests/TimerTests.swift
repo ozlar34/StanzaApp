@@ -489,7 +489,7 @@ final class TimerTests: XCTestCase {
         XCTAssertTrue(engine.isAboutToPrompt, "The pause ends with the next tick")
         engine.start()
         // Overdue without a card, because nobody is there: it can come any second.
-        advance(5, idle: 100)
+        advance(65, idle: 100)
         XCTAssertFalse(engine.reminderVisible)
         XCTAssertTrue(engine.isAboutToPrompt)
         advance(1)
