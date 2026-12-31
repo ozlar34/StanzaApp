@@ -31,7 +31,6 @@ trap cleanup EXIT
 
 mkdir -p "$app/Contents/MacOS" "$resources" "$iconset"
 cp "$products/StandingDeskTimer" "$app/Contents/MacOS/"
-cp -R "$products/StandingDeskTimer_StandingDeskTimer.bundle" "$resources/"
 cp Scripts/Info.plist "$app/Contents/"
 
 for size in 16 32 128 256 512; do

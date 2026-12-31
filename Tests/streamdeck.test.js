@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { keySvg } = require("../streamdeck-plugin/com.oguz.stanza.sdPlugin/key-art.js");
-const { keyState } = require("../streamdeck-plugin/com.oguz.stanza.sdPlugin/key-state.js");
+const { keyState, nextLook } = require("../streamdeck-plugin/com.oguz.stanza.sdPlugin/key-state.js");
 
 const now = 1893456000;
 const appleNow = now - 978307200;
@@ -64,4 +64,15 @@ test("a deadline at zero agrees with the due key", () => {
   const view = read({ deadline: appleNow });
   assert.equal(view.secondsLeft, 0);
   assert.match(keySvg(view), /#FFA23A/);
+});
+
+test("the key looks again when the shown second ends", () => {
+  const look = (deadline, changes = {}) => nextLook({ ...state, deadline: appleNow + deadline, ...changes }, now);
+  assert.equal(look(42.25), 255);
+  assert.equal(look(42), 5);
+  assert.equal(look(-3.5), 505);
+  assert.equal(look(42.25, { isRunning: false }), 1000);
+  assert.equal(nextLook(undefined, now), 1000);
+  // Just after a change, the next look is a second away.
+  assert.equal(look(41.995), 1000);
 });

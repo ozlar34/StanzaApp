@@ -21,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var teams = TeamsMonitor()
     private var statusWatcher: AnyCancellable?
     private var sawLock = false
+    private var displayHeld = false
+    private var beats = 0
+    private var shownStatus: Status?
     private var lastAnnouncement = ""
     private lazy var breakAlert = BreakAlertController(engine: engine, preferences: preferences)
 
@@ -47,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tickTimer = repeatingTimer(every: 1) { [weak self] in self?.heartbeat() }
         engine.saveState()
         persistTimer = repeatingTimer(every: 10) { [weak self] in self?.engine.saveState() }
+        persistTimer?.tolerance = 2
 
         // Stream Deck uses a distributed notification independently of the panel shortcut.
         streamDeckObserver = DistributedNotificationCenter.default().addObserver(
@@ -77,14 +81,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func heartbeat() {
+        if beats % 5 == 0 { checkSystem() }
+        beats += 1
+        engine.tick(idle: Self.secondsSinceLastInput(), displayHeld: displayHeld, locked: sawLock)
+    }
+
+    /// These questions go to other processes, so ask every five seconds.
+    /// macOS reports a lock or unlock itself. This check catches a missed report.
+    private func checkSystem() {
         checkMeeting()
+        displayHeld = Self.displaySleepPrevented()
         let locked = Self.isSessionLocked()
-        let held = Self.displaySleepPrevented()
-        let idle = Self.secondsSinceLastInput()
-        if locked { engine.systemPause(idleSeconds: held ? 0 : idle) }
+        if locked { engine.systemPause(idleSeconds: displayHeld ? 0 : Self.secondsSinceLastInput()) }
         else if sawLock { engine.systemResume() }
         sawLock = locked
-        engine.tick(idle: idle, displayHeld: held, locked: locked)
     }
 
     private func registerSleepObservers() {
@@ -115,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func screenDidUnlock(_ notification: Notification) {
         DispatchQueue.main.async { [weak self] in
+            self?.sawLock = false
             self?.engine.systemResume()
         }
     }
@@ -123,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Give the lock screen a moment to come up before checking it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, !Self.isSessionLocked() else { return }
+            self.sawLock = false
             self.engine.systemResume()
         }
     }
@@ -212,15 +224,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Everything the menu bar shows. Equal values need no drawing.
+    private struct Status: Equatable {
+        let icon: PostureIcon
+        let paused, meeting, past: Bool
+        let time, description, help: String
+
+        func sameIcon(as other: Status?) -> Bool {
+            icon == other?.icon && paused == other?.paused && meeting == other?.meeting
+        }
+    }
+
     private func updateStatusBarTitle() {
         guard let button = statusItem?.button else { return }
 
         let away = engine.activeMode == .away
-        let icon: PostureIcon = away ? .away : engine.posture.icon
-        button.image = icon.statusImage(paused: engine.state == .paused,
-                                        meeting: engine.pauseReason == .meeting)
         let description = engine.statusDescription
-        button.toolTip = description + (preferences.shortcut ? "  ·  ⌃⇧⌘S" : "")
+        let status = Status(icon: away ? .away : engine.posture.icon,
+                            paused: engine.state == .paused, meeting: engine.pauseReason == .meeting,
+                            past: engine.isRunning && engine.isOvertime,
+                            time: engine.menuBarTime, description: description,
+                            help: description + (preferences.shortcut ? "  ·  ⌃⇧⌘S" : ""))
+        guard status != shownStatus else { return }
+        if !status.sameIcon(as: shownStatus) {
+            button.image = status.icon.statusImage(paused: status.paused, meeting: status.meeting)
+        }
+        shownStatus = status
+        button.toolTip = status.help
         button.setAccessibilityLabel(description)
         let announcement = engine.caption + ", " + (away ? "Away" : engine.posture.title)
         if announcement != lastAnnouncement {
@@ -233,15 +263,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // The + sign also distinguishes overtime without color.
-        let past = engine.isRunning && engine.isOvertime
         var attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: past ? .semibold : .regular),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: status.past ? .semibold : .regular),
             .baselineOffset: -0.5
         ]
-        if past {
+        if status.past {
             attributes[.foregroundColor] = NSColor.systemOrange
         }
-        button.attributedTitle = NSAttributedString(string: engine.menuBarTime, attributes: attributes)
+        button.attributedTitle = NSAttributedString(string: status.time, attributes: attributes)
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -367,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func closeMenuPanel() {
         preferences.page = .timer
         menuPanel?.orderOut(nil)
-        // Detach the meadow player even though we reuse the panel.
+        // A closed panel then has nothing to update each second.
         menuPanel?.contentView = nil
         for monitor in [menuPanelCloseMonitor, menuPanelKeyMonitor, menuPanelCursorMonitor].compactMap({ $0 }) {
             NSEvent.removeMonitor(monitor)

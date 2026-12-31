@@ -35,4 +35,13 @@ function keyState(saved, unixSeconds) {
   return Number.isSafeInteger(secondsLeft) ? { mode, secondsLeft, total } : OFF;
 }
 
-module.exports = { keyState };
+// Look again just after the shown second ends, so the key counts evenly with one
+// read a second. A pause or a click then shows within a second.
+function nextLook(saved, unixSeconds) {
+  const deadline = saved?.deadline;
+  if (saved?.isRunning !== true || !Number.isFinite(deadline)) return 1000;
+  const left = deadline - (unixSeconds - APPLE_EPOCH);
+  return Math.floor((left - Math.floor(left)) * 1000) + 5;
+}
+
+module.exports = { keyState, nextLook };

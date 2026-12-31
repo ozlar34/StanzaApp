@@ -10,11 +10,7 @@ let package = Package(
         .executableTarget(
             name: "StandingDeskTimer",
             path: "Sources/StandingDeskTimer",
-            exclude: ["icon.png"], // Used only by the app bundler.
-            resources: [
-                .copy("Meadow.png"),
-                .copy("Meadow.mp4")
-            ]
+            exclude: ["icon.png"] // Used only by the app bundler.
         ),
         .testTarget(name: "StandingDeskTimerTests", dependencies: ["StandingDeskTimer"])
     ]

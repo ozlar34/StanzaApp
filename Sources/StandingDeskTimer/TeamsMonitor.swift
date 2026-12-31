@@ -18,8 +18,20 @@ struct TeamsMonitor {
         }
     }
 
+    /// Asking Core Audio about every process is the most expensive thing Stanza
+    /// does, so it only happens while Teams is open.
+    private static var isOpen: Bool {
+        NSWorkspace.shared.runningApplications.contains {
+            isTeams($0.bundleIdentifier ?? "") || isInTeams($0.executableURL?.path)
+        }
+    }
+
+    private static func isInTeams(_ path: String?) -> Bool {
+        path?.contains("/Microsoft Teams.app/Contents/") ?? false
+    }
+
     static func hasInput() -> Bool {
-        guard #available(macOS 14.2, *) else { return false }
+        guard #available(macOS 14.2, *), isOpen else { return false }
         let system = AudioObjectID(kAudioObjectSystemObject)
         var list = address(kAudioHardwarePropertyProcessObjectList)
         var size: UInt32 = 0
@@ -41,8 +53,7 @@ struct TeamsMonitor {
             var process = address(kAudioProcessPropertyPID)
             bytes = UInt32(MemoryLayout.size(ofValue: pid))
             if AudioObjectGetPropertyData(object, &process, 0, nil, &bytes, &pid) == noErr,
-               let path = NSRunningApplication(processIdentifier: pid)?.executableURL?.path,
-               path.contains("/Microsoft Teams.app/Contents/") { return true }
+               isInTeams(NSRunningApplication(processIdentifier: pid)?.executableURL?.path) { return true }
         }
         return false
     }

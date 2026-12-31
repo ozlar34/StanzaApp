@@ -4,7 +4,7 @@ import SwiftUI
 struct ThingLabel: View {
     let text: String
     let done: Bool
-    var size: CGFloat = 14
+    let theme: Theme
     let onCheck: () -> Void
     let onUncheck: () -> Void
     var onEdit: (() -> Void)?
@@ -14,17 +14,18 @@ struct ThingLabel: View {
     private var checked: Bool { done || checking }
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 9) {
             Button(action: toggle) {
                 ZStack {
-                    Circle().fill(checked ? Color(hex: 0xF8EBBB) : Color(hex: 0x0C2624).opacity(0.4))
-                    Circle().strokeBorder(Color(hex: 0xF8EBBB), lineWidth: 1.6)
                     if checked {
-                        Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy))
-                            .foregroundStyle(Color(hex: 0x162E24))
+                        Circle().fill(theme.accent)
+                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(theme.ground[0])
+                    } else {
+                        Circle().strokeBorder(theme.ring, lineWidth: 1.5)
                     }
                 }
-                .frame(width: 19, height: 19)
+                .frame(width: 18, height: 18)
                 .padding(4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -49,8 +50,9 @@ struct ThingLabel: View {
 
     private var title: some View {
         Text(text)
-            .font(.system(size: size, weight: size > 15 ? .semibold : .medium, design: .rounded))
-            .strikethrough(checked).opacity(checked ? 0.8 : 1)
+            .font(.system(size: 14))
+            .foregroundStyle(checked ? theme.muted : theme.ink)
+            .strikethrough(checked)
             .lineLimit(1).truncationMode(.tail)
             .contentShape(Rectangle())
     }
@@ -66,26 +68,26 @@ struct ThingLabel: View {
     }
 }
 
-/// The text field on the meadow, shared by asking and changing.
+/// The text field of the panel, shared by asking and changing.
 struct ThingField: View {
     let placeholder: String
     @Binding var text: String
+    let theme: Theme
     let onSubmit: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(.white.opacity(0.72)))
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(theme.muted))
             .textFieldStyle(.plain)
-            .font(.system(size: 15))
-            .foregroundStyle(.white)
+            .font(.system(size: 14))
+            .foregroundStyle(theme.ink)
             .focused($focused)
             .onSubmit(onSubmit)
             .padding(.horizontal, 13)
             .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x0C2624).opacity(0.65)))
-            .overlay(RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.white.opacity(focused ? 0.65 : 0.35)).allowsHitTesting(false))
-            .environment(\.colorScheme, .dark)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.quiet))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(focused ? theme.main : theme.line).allowsHitTesting(false))
             .accessibilityLabel(placeholder)
             .onAppear { DispatchQueue.main.async { focused = true } }
     }

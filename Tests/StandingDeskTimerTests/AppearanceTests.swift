@@ -1,51 +1,8 @@
-import AVFoundation
 import XCTest
 import SwiftUI
 @testable import StandingDeskTimer
 
 final class AppearanceTests: XCTestCase {
-    @MainActor func testMeadowResources() async throws {
-        let poster = try XCTUnwrap(MeadowBackground.poster)
-        let url = try XCTUnwrap(MeadowBackground.movie)
-        let video = AVURLAsset(url: url)
-        let tracks = try await video.loadTracks(withMediaType: .video)
-        let track = try XCTUnwrap(tracks.first)
-        let size = try await track.load(.naturalSize)
-        XCTAssertEqual(poster.size.width / poster.size.height, size.width / size.height, accuracy: 0.001)
-        XCTAssertEqual(size.width, BreakAlertController.cardSize.width * 2)
-        XCTAssertEqual(size.height, BreakAlertController.cardSize.height * 2)
-        let audio = try await video.loadTracks(withMediaType: .audio)
-        XCTAssertTrue(audio.isEmpty)
-    }
-
-    @MainActor func testMenuMeadowPlayback() async throws {
-        _ = NSApplication.shared
-        let host = ArrowCursorHostingView(rootView: MenuView(engine: TimerEngine(), preferences: Preferences()))
-        let panel = MenuPanel(contentRect: NSRect(origin: .zero, size: MenuView.size),
-                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.contentView = host
-        host.layoutSubtreeIfNeeded()
-        func findPlayer(in view: NSView) -> AVPlayer? {
-            if let layer = view.layer as? AVPlayerLayer { return layer.player }
-            for child in view.subviews {
-                if let player = findPlayer(in: child) { return player }
-            }
-            return nil
-        }
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            XCTAssertNil(findPlayer(in: host))
-            return
-        }
-        let player = try XCTUnwrap(findPlayer(in: host))
-        for _ in 0..<60 {
-            if player.currentTime().seconds > 0 { break }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertGreaterThan(player.currentTime().seconds, 0)
-        panel.contentView = nil
-        XCTAssertEqual(player.rate, 0)
-    }
-
     func testSnoozeChoicesResetWhenCardReturns() {
         let model = CardModel()
         model.show(.reminder, seconds: 0)
@@ -53,6 +10,73 @@ final class AppearanceTests: XCTestCase {
         model.pickingSnooze = true
         model.show(.reminder, seconds: -30)
         XCTAssertFalse(model.pickingSnooze)
+    }
+
+    /// Click Snooze, then a duration, in the real card at both sizes.
+    @MainActor func testSnoozeClicks() async throws {
+        _ = NSApplication.shared
+        for compact in [false, true] {
+            let model = CardModel()
+            model.compact = compact
+            model.show(.reminder, seconds: 0)
+            var minutes: [Int] = []
+            var breaks = 0
+            let host = FirstClickHostingView(rootView: BreakCardView(
+                model: model, onBreak: { breaks += 1 }, onPosture: {}, onSnooze: { minutes.append($0) },
+                onBack: {}, onClose: {}))
+            let size = compact ? BreakAlertController.compactSize : BreakAlertController.cardSize
+            XCTAssertEqual(host.fittingSize, size)
+            let panel = CardPanel(contentRect: NSRect(origin: .zero, size: size),
+                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.contentView = host
+            panel.orderFrontRegardless()
+            defer { panel.orderOut(nil); panel.contentView = nil }
+            let edge: CGFloat = compact ? 20 : 24
+            func click(_ x: CGFloat) async throws {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    panel.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: edge + x, y: edge + 18), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+                }
+                try await Task.sleep(nanoseconds: 300_000_000)
+            }
+            try await Task.sleep(nanoseconds: 200_000_000)
+            try await click(240)
+            XCTAssertTrue(model.pickingSnooze)
+            // Cancel is where Snooze was. Then the hidden Break button must not react.
+            try await click(240)
+            XCTAssertFalse(model.pickingSnooze)
+            try await click(240)
+            try await click(90)
+            XCTAssertEqual(minutes, [10])
+            try await click(20)
+            XCTAssertEqual(minutes, [10, 5])
+            XCTAssertEqual(breaks, 0)
+        }
+    }
+
+    func testWordsAreReadableOnEverySurface() throws {
+        func light(_ color: Color) throws -> Double {
+            let rgb = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+            func channel(_ c: CGFloat) -> Double { c <= 0.03928 ? Double(c) / 12.92 : pow((Double(c) + 0.055) / 1.055, 2.4) }
+            return 0.2126 * channel(rgb.redComponent) + 0.7152 * channel(rgb.greenComponent) + 0.0722 * channel(rgb.blueComponent)
+        }
+        func contrast(_ a: Color, _ b: Color) throws -> Double {
+            let (x, y) = (try light(a), try light(b))
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            for glow in [false, true] {
+                let theme = Theme.of(scheme, glow: glow)
+                for ground in theme.ground {
+                    for words in [theme.ink, theme.muted] { XCTAssertGreaterThanOrEqual(try contrast(words, ground), 4.5) }
+                    XCTAssertGreaterThanOrEqual(try contrast(theme.ring, ground), 3)
+                }
+                XCTAssertGreaterThanOrEqual(try contrast(theme.mainText, theme.main), 4.5)
+                if !glow { XCTAssertGreaterThanOrEqual(try contrast(theme.quietText, theme.quiet), 4.5) }
+            }
+        }
     }
 
     /// Set STANZA_PREVIEWS to an existing directory to export the real SwiftUI views.
@@ -275,7 +299,12 @@ final class AppearanceTests: XCTestCase {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         defer { window.contentView = nil }
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        // Always twice the size, also on a Mac without a Retina screen.
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width) * 2, pixelsHigh: Int(host.bounds.height) * 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = host.bounds.size
         host.cacheDisplay(in: host.bounds, to: rep)
         XCTAssertGreaterThan(rep.pixelsWide, 0)
         if let path = ProcessInfo.processInfo.environment["STANZA_PREVIEWS"] {

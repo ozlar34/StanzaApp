@@ -7,18 +7,16 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 
-const { keyState } = require("./key-state.js");
+const { keyState, nextLook } = require("./key-state.js");
 const { keySvg } = require("./key-art.js");
 
 const STATE_FILE = path.join(os.homedir(), "Library/Application Support/StandingDeskTimer/state.json");
 const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
-// 4 Hz keeps the seconds even; the file is ~200 bytes and an image is sent
-// only when it changed (once a second).
-const POLL_MS = 250;
 
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
 const visible = new Map(); // key context -> last { mode, image } sent
+let timer = null; // runs only while a key is on screen
 
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 const log = (message) => send({ event: "logMessage", payload: { message: `[stanza] ${message}` } });
@@ -26,15 +24,17 @@ const log = (message) => send({ event: "logMessage", payload: { message: `[stanz
 function readStanzaState() {
   try {
     const saved = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    return keyState(saved, Date.now() / 1000);
+    return { view: keyState(saved, Date.now() / 1000), saved };
   } catch {
-    return { mode: "off" };
+    return { view: { mode: "off" } };
   }
 }
 
 function refresh() {
+  clearTimeout(timer);
   if (!visible.size) return;
-  const view = readStanzaState();
+  const { view, saved } = readStanzaState();
+  timer = setTimeout(refresh, nextLook(saved, Date.now() / 1000));
   const image = `data:image/svg+xml;base64,${Buffer.from(keySvg(view)).toString("base64")}`;
   for (const [context, last] of visible) {
     if (last.mode !== view.mode) log(`key -> ${view.mode}`);
@@ -48,7 +48,7 @@ function onKeyDown(context) {
     if (err) { log(`key action failed: ${err.message}`); send({ event: "showAlert", context }); }
     setTimeout(refresh, 400); // Stanza saves on mode change; show it right away
   };
-  if (readStanzaState().mode === "off") {
+  if (readStanzaState().view.mode === "off") {
     execFile("open", ["-b", STANZA_BUNDLE_ID], done); // not running: launch it
   } else {
     // Distributed notification that Stanza observes; contextual action independent of panel shortcut.
@@ -77,5 +77,3 @@ ws.onmessage = ({ data }) => {
   else if (event === "keyDown") onKeyDown(context);
 };
 ws.onclose = () => process.exit(0); // Stream Deck restarts plugins as needed
-
-setInterval(refresh, POLL_MS);
