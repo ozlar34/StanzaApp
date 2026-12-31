@@ -11,7 +11,7 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 ## A working day
 
-- **At your desk** choose Stand up or Sit down. Adjusting your posture keeps the countdown. Stanza uses your selection and never measures your posture.
+- **At your desk** choose Stand up or Sit down (or open **⋯** when the sit / stand rhythm is on, where the panel simplifies to Break and Pause). Adjusting your posture keeps the countdown. Stanza uses your selection and never measures your posture.
 - **Sit / stand rhythm** (optional, in **⋯ → Sit / stand rhythm…**) lets you alternate posture across 25-minute sessions — for example, **3 sitting sessions then 1 standing session** (default), or any mix of 1 to 4 sitting and 1 to 4 standing sessions. During the break before a switch, Stanza shows **Stand up next** (or **Sit down next**), with a **Stay sitting / Stay standing** override if you need to skip it. Partial sessions and mid-session idle resets do not advance the cycle; days reset to Sitting 1 at 4 am.
 - **Pomodoro long breaks** (optional, in **⋯ → Sit / stand rhythm…**) automatically start a **15-minute long break** at the end of each full cycle (or every 4 completed sessions when the posture rhythm is off), marked with a tomato icon. You can still choose 2′ or 5′ on the break card.
 - **After 25 minutes** choose Break or Snooze (5, 10 or 15 min, counted from the moment you click). The card is red, so it stands out. The full card dims the screens behind it; the corner card leaves them as they are.

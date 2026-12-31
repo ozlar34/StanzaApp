@@ -309,7 +309,7 @@ struct MenuView: View {
             if paused {
                 HStack(spacing: 8) {
                     resumeAction.buttonStyle(main)
-                    if !away { postureAction.buttonStyle(quiet) }
+                    if !away && !engine.rhythm.enabled { postureAction.buttonStyle(quiet) }
                 }
             } else if engine.isBreakDue {
                 if engine.reminderDismissed {
@@ -336,6 +336,11 @@ struct MenuView: View {
                     MinuteRow(title: "Break for", minutes: TimerEngine.breakMinutes, selected: engine.intervalSeconds / 60,
                               theme: theme, allowed: { engine.currentSeconds + $0 * 60 - engine.intervalSeconds > 0 }) { engine.setBreak(minutes: $0) }
                 }
+            } else if engine.rhythm.enabled {
+                HStack(spacing: 8) {
+                    breakAction.buttonStyle(quiet)
+                    pauseAction.buttonStyle(quiet)
+                }
             } else {
                 HStack(spacing: 8) {
                     breakAction.buttonStyle(quiet)
@@ -356,7 +361,9 @@ struct MenuView: View {
                         .keyboardShortcut(KeyEquivalent(Character(command.key)))
                 }
             }
-            if atDesk && asking { Button(engine.postureAction, action: engine.switchPosture) }
+            if (atDesk && asking) || (engine.rhythm.enabled && !away && !engine.isBreakDue) {
+                Button(engine.postureAction, action: engine.switchPosture)
+            }
             if !paused {
                 Menu("Pause for…") {
                     ForEach([15, 30, 60], id: \.self) { minutes in
