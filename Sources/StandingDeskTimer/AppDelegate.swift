@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyEventHandler: EventHandlerRef?
     private let preferences = Preferences()
     private var teams = TeamsMonitor()
+    private var teamsOpen = false
     private var statusWatcher: AnyCancellable?
     private var sawLock = false
     private var displayHeld = false
@@ -44,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.restoreState()
         setupStatusItem()
         registerSleepObservers()
+        watchForTeams()
         if Self.isSessionLocked() { sawLock = true; engine.systemPause() }
         checkMeeting()
         _ = breakAlert
@@ -78,7 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func checkMeeting() {
-        let active = preferences.teams && teams.update(inputActive: TeamsMonitor.hasInput(), now: Date())
+        let input = preferences.teams && teamsOpen && TeamsMonitor.hasInput()
+        let active = preferences.teams && teams.update(inputActive: input, now: Date())
         engine.setMeeting(active)
     }
 
@@ -101,6 +104,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if locked { engine.systemPause(idleSeconds: displayHeld ? 0 : Self.secondsSinceLastInput()) }
         else if sawLock { engine.systemResume() }
         sawLock = locked
+    }
+
+    private func watchForTeams() {
+        teamsOpen = TeamsMonitor.isOpen()
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(appsDidChange(_:)), name: name, object: nil)
+        }
+    }
+
+    @objc private func appsDidChange(_ notification: Notification) {
+        // The list of running apps can be a moment behind the report.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.teamsOpen = TeamsMonitor.isOpen()
+        }
     }
 
     private func registerSleepObservers() {
