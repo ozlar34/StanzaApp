@@ -131,8 +131,8 @@ struct CalmButton: ButtonStyle {
     }
 }
 
-/// "Snooze for" or "Break for" with a choice of minutes. The small dials say
-/// minutes without the word: each shows its part of 25.
+/// "Snooze for" or "Break for" with a choice of minutes. The minute mark
+/// (′) stands for the word; VoiceOver and the tooltip say it in full.
 struct MinuteRow: View {
     let title: String
     let minutes: [Int]
@@ -149,10 +149,7 @@ struct MinuteRow: View {
                 ForEach(minutes, id: \.self) { value in
                     let chosen = value == selected
                     Button { action(value) } label: {
-                        HStack(spacing: 6) {
-                            SmallDial(minutes: value, theme: theme)
-                            Text("\(value)").monospacedDigit()
-                        }
+                        Text("\(value)′").monospacedDigit()
                     }
                     .buttonStyle(CalmButton(theme: theme, kind: chosen ? .quiet : .outline, wide: true))
                     .disabled(!chosen && !allowed(value))
@@ -162,25 +159,5 @@ struct MinuteRow: View {
                 }
             }
         }
-    }
-}
-
-private struct SmallDial: View {
-    let minutes: Int
-    let theme: Theme
-
-    var body: some View {
-        Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = size.width / 2
-            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .color(theme.quietText.opacity(0.24)))
-            var slice = Path()
-            slice.move(to: center)
-            slice.addArc(center: center, radius: radius, startAngle: .degrees(-90),
-                         endAngle: .degrees(-90 + 360 * Double(minutes) / 25), clockwise: false)
-            slice.closeSubpath()
-            context.fill(slice, with: .color(theme.quietText))
-        }
-        .frame(width: 16, height: 16)
     }
 }
