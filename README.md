@@ -29,22 +29,22 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 - **Choose** one thing you want to get done today and press Start. It begins a fresh 25 minutes and stays below the clock. **Not today** leaves only the movement timer until tomorrow. Changed your mind? Use **⋯ → Choose one thing for today…**.
 - **When 25 minutes are over**, choose Break, change position or Snooze. Your one thing stays on the reminder and keeps its place after a snooze.
 - **Check it** with the circle in the panel or on the reminder. Stanza asks what's next, or choose **Enough for today**. The clock keeps running, so checking off small things never postpones your break. Click the check again to undo it.
-- **Click its name** to change it without touching the clock.
+- **Click its name** to change it without touching the clock, or choose **⋯ → Clear your one thing** to drop it without marking it done.
 - **Overnight** an unfinished thing becomes a suggestion for the next day. Days change at 4 am. Stanza keeps no history.
 
 Reminders can appear in screen sharing. Turn off **⋯ → Show your one thing on reminders** to keep the text in the panel.
 
 ## Meetings and presentations
 
-On macOS 14.2 or newer, Stanza checks for active audio input from the Microsoft Teams desktop app. It reads Core Audio activity flags and process identifiers locally. It never records audio or accesses your calendar. Opening Teams alone does not pause the clock.
+Stanza detects live calls in any app without an app list, calendar access, or media permissions. On macOS 14.2 or newer, it checks Core Audio flags for two-way audio (microphone and speaker active in the same app) so dictation and media playback are ignored. On macOS 13 or newer, it also checks CoreMediaIO flags for an active camera.
 
-While a call is detected, Stanza freezes the timer and suppresses cards and chimes. It can take five seconds to notice a call, but Stanza looks again right before a reminder. After 15 to 20 seconds without the signal it resumes, with a minute of grace before a desk reminder. **Resume now** overrides the current detected call. You can turn detection off in the ⋯ menu.
+While a call stays active for about 10 seconds, Stanza freezes the timer and suppresses cards and chimes. Brief camera checks or sound chimes are ignored. After 15 to 20 seconds without the signal it resumes, with a minute of grace before a desk reminder. **Resume now** overrides the current detected call. You can turn detection off in the ⋯ menu (**Pause for calls**).
 
-This is an estimate. Device tests can trigger a pause. Browser calls, muted calls and listen-only meetings may go undetected. **Cards can appear in screen sharing or recordings.** Before a presentation or when detection isn't available, use **⋯ → Pause for…** and choose 15, 30 or 60 minutes. An indefinite manual pause survives relaunch and stays paused until you resume.
+This is an estimate. Listen-only calls with both microphone and camera off may go undetected, while longer on-camera recordings can trigger a pause. **Cards can appear in screen sharing or recordings.** Before a presentation or when detection isn't available, use **⋯ → Pause for…** and choose 15, 30 or 60 minutes. An indefinite manual pause survives relaunch and stays paused until you resume.
 
 ## Controls
 
-Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. The reminder leaves keyboard focus with your current application. These shortcuts work in the focused panel, and **⋯** shows the available commands.
+Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. Right-click (or Control-click) the menu bar timer for quick actions without opening the panel. The reminder leaves keyboard focus with your current application. These shortcuts work in the focused panel while not typing, and **⋯** shows the available commands.
 
 | Shortcut | Action |
 | --- | --- |
@@ -58,7 +58,7 @@ Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. The remind
 
 **⋯ → Reminder style** lets you choose the card in the middle or a small card in the corner. Style changes apply the next time a card opens.
 
-Open **⋯** for timed pauses, restart, sound, login launch and the panel shortcut. Sound defaults to the first reminder only. You can silence it or also chime when a break finishes. Restart resets the current interval and preserves a pause.
+Open **⋯** for timed pauses, restart, menu bar seconds, sound, login launch and the panel shortcut. Turning off **Show seconds in menu bar** shows whole minutes (`19m`) until the final minute, which keeps the menu bar calmer and saves redraws. Sound defaults to the first reminder only. You can silence it or also chime when a break finishes. Restart resets the current interval and preserves a pause.
 
 ## Install
 
@@ -87,9 +87,9 @@ Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/s
 
 ## Look and cost
 
-Stanza looks like a kitchen timer (chosen by Oguz on 31 December 2026). The panel and the cards are tall, with the time inside a ring. The coloured part of the ring is the time left: red at the desk, blue on a break, grey when paused. A full ring is 25 minutes at the desk or the whole break. Above it stands the time of your next break. The snooze and break times use the minute mark (5′) in place of the word. The surface is white or dark grey while you work and red only when it is time to move. The colours live in `Theme.swift`, the dial and buttons in `CalmControls.swift`. Nothing moves except the clock, the dial and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
+Stanza looks like a kitchen timer (chosen by Oguz on 31 December 2026). The panel and the cards are tall, with the time inside a ring. The coloured part of the ring is the time left: red at the desk, blue on a break, grey when paused. A full ring is 25 minutes at the desk or the whole break, and the dial marks match the chosen interval. Above it stands the time of your next break. The snooze and break times use the minute mark (5′) in place of the word. The surface is white or dark grey while you work and red only when it is time to move. The colours live in `Theme.swift`, the dial and buttons in `CalmControls.swift`. Nothing moves except the clock, the dial and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
 
-Stanza checks the system (Teams call, lock, display) every five seconds, and once more right before a reminder. macOS also reports lock, sleep and wake itself. In a sample of 31 December 2026, asking Core Audio about every process took 95% of the timer work and kept the sound service of macOS busy, so Stanza asks only while Teams is open. It remembers whether Teams is open until macOS reports that an app started or ended. Most of what is left is macOS drawing the seconds in the menu bar.
+Stanza listens for macOS microphone and camera hardware changes and only inspects Core Audio processes while a microphone is actually active, so background audio checks cost near zero during normal work. macOS also reports lock, sleep and wake itself. Most of what is left is macOS drawing the seconds in the menu bar, which you can hide in **⋯ → Show seconds in menu bar**.
 
 ## Development
 

@@ -191,11 +191,27 @@ final class AppearanceTests: XCTestCase {
                 HStack(spacing: 14) { card(thingWalk); card(thingBack) }
                 HStack(spacing: 14) {
                     card(thingDue, compact: true)
+                    card(chosen(timer(1514), "Video script intro for the Verluna Academy series"), compact: true)
                     card(thingWalk, compact: true)
                     card(thingBack, compact: true)
                 }
             }.environment(\.colorScheme, scheme)
             try render(thingCards, "thing-card-" + suffix)
+            let shortWalk = timer(0)
+            shortWalk.takeBreak()
+            shortWalk.setBreak(minutes: 2)
+            now.addTimeInterval(35)
+            shortWalk.tick()
+            let longWalk = timer(0)
+            longWalk.takeBreak()
+            longWalk.setBreak(minutes: 15)
+            now.addTimeInterval(240)
+            longWalk.tick()
+            for engine in [shortWalk, longWalk] { engine.setEnoughForToday(true) }
+            let breakLengths = HStack(spacing: 14) {
+                card(shortWalk); card(walk); card(longWalk)
+            }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
+            try render(breakLengths, "breaks-" + suffix)
             let onboarding = HStack(spacing: 16) {
                 MenuView(engine: working, preferences: intro)
                 MenuView(engine: working, preferences: setup)

@@ -18,9 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyEventHandler: EventHandlerRef?
     private let preferences = Preferences()
-    private var teams = TeamsMonitor()
-    private var teamsOpen = false
+    private var callMonitor = CallMonitor()
+    private let callWatcher = CallHardwareWatcher()
     private var statusWatcher: AnyCancellable?
+    private var callsPrefWatcher: AnyCancellable?
+    private var secondsPrefWatcher: AnyCancellable?
     private var sawLock = false
     private var displayHeld = false
     /// Counts sleep and wake reports, so a delayed answer to an old one does nothing.
@@ -45,13 +47,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.restoreState()
         setupStatusItem()
         registerSleepObservers()
-        watchForTeams()
+        setupCallDetection()
         if Self.isSessionLocked() { sawLock = true; engine.systemPause() }
         checkMeeting()
         _ = breakAlert
         statusWatcher = engine.objectWillChange.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateStatusBarTitle() }
+        secondsPrefWatcher = preferences.$showSeconds.dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateStatusBarTitle() }
         tickTimer = repeatingTimer(every: 1) { [weak self] in self?.heartbeat() }
+        tickTimer?.tolerance = 0.15
         engine.saveState()
         persistTimer = repeatingTimer(every: 10) { [weak self] in self?.engine.saveState() }
         persistTimer?.tolerance = 2
@@ -79,15 +84,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return timer
     }
 
+    private func setupCallDetection() {
+        callWatcher.onChange = { [weak self] in self?.checkMeeting() }
+        if preferences.calls { callWatcher.start() }
+        callsPrefWatcher = preferences.$calls.dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                guard let self else { return }
+                if enabled {
+                    self.callWatcher.start()
+                } else {
+                    self.callWatcher.stop()
+                    self.callMonitor.reset()
+                }
+                self.checkMeeting()
+            }
+    }
+
     private func checkMeeting() {
-        let input = preferences.teams && teamsOpen && TeamsMonitor.hasInput()
-        let active = preferences.teams && teams.update(inputActive: input, now: Date())
+        guard preferences.calls else {
+            engine.setMeeting(false)
+            return
+        }
+        // Inspect Core Audio processes only when a microphone is actually active;
+        // camera state comes from the hardware listener at zero polling cost.
+        let signal = callWatcher.cameraActive || (callWatcher.micDeviceActive && CallMonitor.hasTwoWayAudio())
+        let active = callMonitor.update(signalActive: signal, now: Date())
         engine.setMeeting(active)
     }
 
     private func heartbeat() {
         // Look again right before a card or a chime, so none lands in a call that just began.
-        if beats % 5 == 0 || engine.isAboutToPrompt { checkSystem() }
+        let needsCallTick = preferences.calls && (callWatcher.micDeviceActive || callWatcher.cameraActive || callMonitor.isTracking)
+        if beats % 5 == 0 || engine.isAboutToPrompt {
+            checkSystem()
+        } else if needsCallTick {
+            checkMeeting()
+        }
         beats += 1
         let idle = Self.secondsSinceLastInput()
         // The same before an absence counts as a break.
@@ -104,21 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if locked { engine.systemPause(idleSeconds: displayHeld ? 0 : Self.secondsSinceLastInput()) }
         else if sawLock { engine.systemResume() }
         sawLock = locked
-    }
-
-    private func watchForTeams() {
-        teamsOpen = TeamsMonitor.isOpen()
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            NSWorkspace.shared.notificationCenter.addObserver(
-                self, selector: #selector(appsDidChange(_:)), name: name, object: nil)
-        }
-    }
-
-    @objc private func appsDidChange(_ notification: Notification) {
-        // The list of running apps can be a moment behind the report.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            self?.teamsOpen = TeamsMonitor.isOpen()
-        }
     }
 
     private func registerSleepObservers() {
@@ -205,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         tickTimer?.invalidate()
         persistTimer?.invalidate()
+        callWatcher.stop()
         if let streamDeckObserver { DistributedNotificationCenter.default().removeObserver(streamDeckObserver) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
@@ -261,7 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let button = statusItem?.button {
             button.imagePosition = .imageLeft
-            button.action = #selector(togglePopover(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.action = #selector(statusItemClicked(_:))
             button.target = self
         }
     }
@@ -269,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Everything the menu bar shows. Equal values need no drawing.
     private struct Status: Equatable {
         let icon: PostureIcon
-        let paused, meeting, past: Bool
+        let paused, meeting, overdue, breakDone: Bool
         let time, description, help: String
 
         func sameIcon(as other: Status?) -> Bool {
@@ -282,11 +301,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let away = engine.activeMode == .away
         let description = engine.statusDescription
+        var helpParts = [description]
+        if let current = engine.oneThing.current { helpParts.append(current) }
+        if preferences.shortcut { helpParts.append("⌃⇧⌘S") }
+        let overdue = engine.isRunning && !away && engine.isOvertime
+        let breakDone = engine.isRunning && away && engine.isOvertime
         let status = Status(icon: away ? .away : engine.posture.icon,
                             paused: engine.state == .paused, meeting: engine.pauseReason == .meeting,
-                            past: engine.isRunning && engine.isOvertime,
-                            time: engine.menuBarTime, description: description,
-                            help: description + (preferences.shortcut ? "  ·  ⌃⇧⌘S" : ""))
+                            overdue: overdue, breakDone: breakDone,
+                            time: engine.menuBarTime(showSeconds: preferences.showSeconds),
+                            description: description,
+                            help: helpParts.joined(separator: "  ·  "))
         guard status != shownStatus else { return }
         if !status.sameIcon(as: shownStatus) {
             button.image = status.icon.statusImage(paused: status.paused, meeting: status.meeting)
@@ -306,13 +331,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The + sign also distinguishes overtime without color.
         var attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: status.past ? .semibold : .regular),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5,
+                                                    weight: (status.overdue || status.breakDone) ? .semibold : .regular),
             .baselineOffset: -0.5
         ]
-        if status.past {
+        if status.overdue {
             attributes[.foregroundColor] = NSColor.systemOrange
+        } else if status.breakDone {
+            attributes[.foregroundColor] = NSColor.systemBlue
         }
         button.attributedTitle = NSAttributedString(string: status.time, attributes: attributes)
+    }
+
+    @objc private func statusItemClicked(_ sender: Any?) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            showQuickMenu()
+        } else {
+            togglePopover(sender)
+        }
+    }
+
+    private func showQuickMenu() {
+        closeMenuPanel()
+        guard let statusItem, let button = statusItem.button else { return }
+        let menu = NSMenu()
+        func addItem(_ title: String, action: @escaping () -> Void) {
+            let item = ClosureMenuItem(title: title, action: action)
+            menu.addItem(item)
+        }
+
+        switch engine.state {
+        case .paused:
+            addItem(engine.pauseReason == .meeting ? "Resume now" : "Resume") { [weak self] in self?.engine.start() }
+            if engine.activeMode == .desk {
+                addItem(engine.postureAction) { [weak self] in self?.engine.switchPosture() }
+            }
+        case .desk:
+            addItem("Break") { [weak self] in self?.engine.takeBreak() }
+            addItem(engine.postureAction) { [weak self] in self?.engine.switchPosture() }
+            if engine.isBreakDue {
+                let snoozeMenu = NSMenu()
+                for minutes in TimerEngine.snoozeMinutes {
+                    snoozeMenu.addItem(ClosureMenuItem(title: "\(minutes) minutes") { [weak self] in
+                        self?.engine.snooze(minutes: minutes)
+                    })
+                }
+                let snoozeItem = NSMenuItem(title: "Snooze for…", action: nil, keyEquivalent: "")
+                snoozeItem.submenu = snoozeMenu
+                menu.addItem(snoozeItem)
+            }
+            addItem("Pause") { [weak self] in self?.engine.pause() }
+        case .away:
+            addItem("Back to desk") { [weak self] in self?.engine.backToDesk() }
+            if engine.canUndoBreak {
+                addItem("Undo break") { [weak self] in self?.engine.undoBreak() }
+            }
+            addItem("Pause") { [weak self] in self?.engine.pause() }
+        }
+
+        if engine.isRunning {
+            let timedMenu = NSMenu()
+            for minutes in [15, 30, 60] {
+                timedMenu.addItem(ClosureMenuItem(title: "\(minutes) minutes") { [weak self] in
+                    self?.engine.pause(minutes: minutes)
+                })
+            }
+            let timedItem = NSMenuItem(title: "Pause for…", action: nil, keyEquivalent: "")
+            timedItem.submenu = timedMenu
+            menu.addItem(timedItem)
+        }
+
+        menu.addItem(.separator())
+        addItem(engine.activeMode == .away ? "Restart break" : "Restart 25 min") { [weak self] in
+            self?.engine.restartTimer()
+        }
+        addItem("Open Stanza") { [weak self] in self?.openMenuPanel() }
+        menu.addItem(.separator())
+        addItem("Quit Stanza") { NSApplication.shared.terminate(nil) }
+
+        statusItem.menu = menu
+        button.performClick(nil)
+        statusItem.menu = nil
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -525,4 +625,19 @@ final class ArrowCursorHostingView<Content: View>: NSHostingView<Content> {
         discardCursorRects()
         addCursorRect(bounds, cursor: .arrow)
     }
+}
+
+private final class ClosureMenuItem: NSMenuItem {
+    private let perform: () -> Void
+
+    init(title: String, action: @escaping () -> Void) {
+        self.perform = action
+        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
+        self.target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func invoke() { perform() }
 }

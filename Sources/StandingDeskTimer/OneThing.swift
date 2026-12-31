@@ -52,6 +52,15 @@ struct OneThing: Codable, Equatable {
         day = Self.day(of: date)
     }
 
+    /// Drops the current thing without marking it done, keeping movement reminders only.
+    mutating func clear(at date: Date) {
+        guard current != nil || finished != nil else { return }
+        current = nil
+        finished = nil
+        enough = true
+        day = Self.day(of: date)
+    }
+
     /// Start clean on a new day and offer what was left open.
     mutating func startDay(at date: Date) {
         let today = Self.day(of: date)
@@ -81,5 +90,6 @@ extension TimerEngine {
     func renameThing(_ text: String) { updateThing { $0.rename(text) } }
     func checkThing() { updateThing { $0.check() } }
     func uncheckThing() { updateThing { $0.uncheck() } }
+    func clearThing() { updateThing { $0.clear(at: now()) } }
     func setEnoughForToday(_ value: Bool) { updateThing { $0.setEnough(value, at: now()) } }
 }

@@ -3,7 +3,22 @@ import Foundation
 /// Labels shared by the panel, reminder card, and menu bar.
 extension TimerEngine {
     var formattedTime: String { Self.clock(currentSeconds) }
-    var menuBarTime: String { (currentSeconds < 0 ? "+" : "") + formattedTime }
+    var menuBarTime: String { menuBarTime(showSeconds: true) }
+
+    /// With seconds hidden, shows whole minutes ("19m") until the final minute ("01:00"…"00:00"),
+    /// then whole overdue minutes ("+1m") once past a minute.
+    func menuBarTime(showSeconds: Bool) -> String {
+        if showSeconds { return (currentSeconds < 0 ? "+" : "") + formattedTime }
+        if currentSeconds > 60 {
+            let m = (currentSeconds + 59) / 60
+            return m >= 60 ? (m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)h \(m % 60)m") : "\(m)m"
+        }
+        if currentSeconds >= 0 { return Self.clock(currentSeconds) }
+        let elapsed = Int(currentSeconds.magnitude) / 60
+        if elapsed == 0 { return "00:00" }
+        if elapsed < 60 { return "+\(elapsed)m" }
+        return elapsed % 60 == 0 ? "+\(elapsed / 60)h" : "+\(elapsed / 60)h \(elapsed % 60)m"
+    }
     var remainingFraction: Double {
         min(1, max(0, Double(currentSeconds) / Double(intervalSeconds)))
     }

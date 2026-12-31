@@ -50,10 +50,12 @@ struct ThingLabel: View {
 
     private var title: some View {
         Text(text)
-            .font(.system(size: 14))
+            .font(.system(size: 13.5))
             .foregroundStyle(checked ? theme.muted : theme.ink)
             .strikethrough(checked)
-            .lineLimit(1).truncationMode(.tail)
+            .multilineTextAlignment(.leading)
+            .lineLimit(2).truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
     }
 

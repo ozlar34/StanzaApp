@@ -236,7 +236,13 @@ struct MenuView: View {
     /// The line between the clock and the buttons.
     @ViewBuilder private var detail: some View {
         if away {
-            if let next { Text(next).font(.system(size: 14)).lineLimit(1) }
+            if let next {
+                Text(next)
+                    .font(.system(size: 13.5))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } else if let text = thing.shown {
             label(text, edit: thing.current != nil && atDesk)
         } else if atDesk {
@@ -302,8 +308,12 @@ struct MenuView: View {
     private var options: some View {
         Menu {
             ForEach(PanelCommand.available(for: engine)) { command in
-                Button(command.title, action: command.perform)
-                    .keyboardShortcut(KeyEquivalent(Character(command.key)))
+                if asking || changing {
+                    Button(command.title, action: command.perform)
+                } else {
+                    Button(command.title, action: command.perform)
+                        .keyboardShortcut(KeyEquivalent(Character(command.key)))
+                }
             }
             if atDesk && asking { Button(engine.postureAction, action: engine.switchPosture) }
             if !paused {
@@ -322,6 +332,7 @@ struct MenuView: View {
                 Divider()
                 Button("Mark as done", action: engine.checkThing)
                 Button("Change your one thing…", action: change)
+                Button("Clear your one thing", action: engine.clearThing)
             } else if thing.finished != nil {
                 Divider()
                 Button("Mark as not done", action: engine.uncheckThing)
@@ -335,9 +346,8 @@ struct MenuView: View {
                 }.labelsHidden().pickerStyle(.inline)
                 Button("Preview corner card…") { preferences.page = .preview }
             }
-            if #available(macOS 14.2, *) {
-                Toggle("Pause for Teams calls", isOn: $preferences.teams)
-            }
+            Toggle("Show seconds in menu bar", isOn: $preferences.showSeconds)
+            Toggle("Pause for calls", isOn: $preferences.calls)
             Menu("Sound") {
                 Picker("Sound", selection: $preferences.sounds) {
                     ForEach(SoundChoice.allCases, id: \.self) { Text($0.rawValue).tag($0) }

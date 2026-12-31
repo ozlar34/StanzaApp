@@ -8,6 +8,15 @@ struct PanelCommand: Identifiable {
     let perform: () -> Void
     var id: String { key }
 
+    /// True when the panel shows the "One thing" text field (either opened explicitly
+    /// or shown automatically beside a running desk clock).
+    static func isEditingThing(engine: TimerEngine, preferences: Preferences) -> Bool {
+        if preferences.page == .choose { return true }
+        if preferences.page == .change && engine.oneThing.current != nil { return true }
+        let atDesk = engine.state == .desk && !engine.isOvertime
+        return preferences.page == .timer && engine.oneThing.current == nil && atDesk && !engine.oneThing.enough
+    }
+
     static func handle(_ event: NSEvent, engine: TimerEngine, preferences: Preferences, close: () -> Void) -> Bool {
         if event.keyCode == 53 { // Escape backs out one level.
             if !event.isARepeat {
@@ -20,6 +29,7 @@ struct PanelCommand: Identifiable {
             return true
         }
         guard preferences.page == .timer,
+              !isEditingThing(engine: engine, preferences: preferences),
               event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
               let key = event.charactersIgnoringModifiers?.lowercased(),
               let command = available(for: engine).first(where: { $0.key == key }) else { return false }

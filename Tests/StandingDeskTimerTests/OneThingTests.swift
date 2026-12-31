@@ -239,4 +239,41 @@ final class OneThingTests: XCTestCase {
         XCTAssertEqual(preferences.page, .timer)
         XCTAssertFalse(closed)
     }
+
+    func testClearThingKeepsClockAndSuppressesPromptUntilTomorrow() {
+        engine.startThing("Draft")
+        advance(400)
+        engine.clearThing()
+        XCTAssertNil(engine.oneThing.current)
+        XCTAssertNil(engine.oneThing.finished)
+        XCTAssertNil(engine.oneThing.shown)
+        XCTAssertTrue(engine.oneThing.enough)
+        XCTAssertEqual(engine.currentSeconds, 1100)
+        reload()
+        XCTAssertTrue(engine.oneThing.enough)
+        date.addTimeInterval(24 * 3600)
+        reload()
+        XCTAssertFalse(engine.oneThing.enough)
+        XCTAssertNil(engine.oneThing.suggestion)
+    }
+
+    @MainActor func testTimerShortcutsBlockedWhileTypingInAutomaticThingForm() throws {
+        let preferences = Preferences()
+        let cmd1 = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                  timestamp: 0, windowNumber: 0, context: nil, characters: "1",
+                                                  charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
+        let cmdP = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                  timestamp: 0, windowNumber: 0, context: nil, characters: "p",
+                                                  charactersIgnoringModifiers: "p", isARepeat: false, keyCode: 35))
+        // Panel opens straight into "One thing for today" while page is still .timer.
+        XCTAssertTrue(PanelCommand.isEditingThing(engine: engine, preferences: preferences))
+        XCTAssertFalse(PanelCommand.handle(cmd1, engine: engine, preferences: preferences, close: {}))
+        XCTAssertFalse(PanelCommand.handle(cmdP, engine: engine, preferences: preferences, close: {}))
+        XCTAssertEqual(engine.state, .desk)
+        // Once a thing is chosen, shortcuts work again.
+        engine.startThing("Draft")
+        XCTAssertFalse(PanelCommand.isEditingThing(engine: engine, preferences: preferences))
+        XCTAssertTrue(PanelCommand.handle(cmdP, engine: engine, preferences: preferences, close: {}))
+        XCTAssertEqual(engine.pauseReason, .manual)
+    }
 }

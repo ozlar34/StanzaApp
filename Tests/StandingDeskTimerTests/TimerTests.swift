@@ -460,20 +460,82 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(TimerEngine.ago(-3900), "1 h 5 min ago")
     }
 
-    func testTeamsSignalAndHold() {
-        XCTAssertTrue(TeamsMonitor.isTeams("com.microsoft.teams2"))
-        XCTAssertTrue(TeamsMonitor.isTeams("com.microsoft.teams.helper"))
-        XCTAssertFalse(TeamsMonitor.isTeams("com.microsoft.teamsOther"))
-        var monitor = TeamsMonitor()
-        XCTAssertFalse(monitor.update(inputActive: false, now: date))
-        XCTAssertTrue(monitor.update(inputActive: true, now: date))
-        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(5)))
-        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(15)), "Only ten silent seconds")
-        // A short interruption starts the count again.
-        XCTAssertTrue(monitor.update(inputActive: true, now: date.addingTimeInterval(16)))
-        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(20)))
-        XCTAssertTrue(monitor.update(inputActive: false, now: date.addingTimeInterval(30)))
-        XCTAssertFalse(monitor.update(inputActive: false, now: date.addingTimeInterval(35)))
+    func testCallSignalDelayHoldAndTwoWayAudio() {
+        var monitor = CallMonitor()
+        // Brief signals (under 10 s, like a quick camera check or chime) do not pause.
+        XCTAssertFalse(monitor.update(signalActive: false, now: date))
+        XCTAssertFalse(monitor.update(signalActive: true, now: date))
+        XCTAssertFalse(monitor.update(signalActive: true, now: date.addingTimeInterval(5)))
+        XCTAssertFalse(monitor.update(signalActive: false, now: date.addingTimeInterval(8)))
+        // Continuous signal for 10 s starts the call pause.
+        XCTAssertFalse(monitor.update(signalActive: true, now: date.addingTimeInterval(10)))
+        XCTAssertFalse(monitor.update(signalActive: true, now: date.addingTimeInterval(15)))
+        XCTAssertTrue(monitor.update(signalActive: true, now: date.addingTimeInterval(20)))
+        // Release waits 15 s of silence; a brief return resets the countdown.
+        XCTAssertTrue(monitor.update(signalActive: false, now: date.addingTimeInterval(25)))
+        XCTAssertTrue(monitor.update(signalActive: false, now: date.addingTimeInterval(35)), "Only ten silent seconds")
+        XCTAssertTrue(monitor.update(signalActive: true, now: date.addingTimeInterval(36)))
+        XCTAssertTrue(monitor.update(signalActive: false, now: date.addingTimeInterval(40)))
+        XCTAssertTrue(monitor.update(signalActive: false, now: date.addingTimeInterval(50)))
+        XCTAssertFalse(monitor.update(signalActive: false, now: date.addingTimeInterval(55)))
+        monitor.reset()
+        XCTAssertFalse(monitor.isTracking)
+
+        // App owner grouping and two-way audio matching.
+        let chromeMain = CallMonitor.appOwner(bundleID: "com.google.Chrome",
+                                              executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        let chromeHelper = CallMonitor.appOwner(bundleID: "com.google.Chrome.helper",
+                                                executablePath: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper")
+        let voiceInk = CallMonitor.appOwner(bundleID: "com.prakashjoshipax.VoiceInk",
+                                            executablePath: "/Applications/VoiceInk.app/Contents/MacOS/VoiceInk")
+        XCTAssertEqual(chromeMain, chromeHelper)
+        XCTAssertNotEqual(chromeMain, voiceInk)
+
+        // Dictating in VoiceInk while YouTube plays in Chrome is not a call.
+        XCTAssertFalse(CallMonitor.hasTwoWayAudio(in: [
+            .init(input: true, output: false, owner: voiceInk),
+            .init(input: false, output: true, owner: chromeHelper)
+        ]))
+        // One process doing both input and output (e.g. FaceTime or browser audio service) is a call.
+        XCTAssertTrue(CallMonitor.hasTwoWayAudio(in: [
+            .init(input: true, output: true, owner: nil)
+        ]))
+        // Two helpers inside the same app bundle doing input and output is a call.
+        XCTAssertTrue(CallMonitor.hasTwoWayAudio(in: [
+            .init(input: true, output: false, owner: chromeMain),
+            .init(input: false, output: true, owner: chromeHelper)
+        ]))
+
+        // Smoke-test live macOS Core Audio and CoreMediaIO hardware listeners.
+        let watcher = CallHardwareWatcher()
+        watcher.start()
+        _ = CallMonitor.hasTwoWayAudio()
+        _ = CallMonitor.hasActiveCamera()
+        watcher.stop()
+    }
+
+    func testMenuBarTimeWithoutSeconds() {
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "25m")
+        advance(59)
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "25m")
+        advance(1)
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "24m")
+        advance(1379) // 61 s left
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "2m")
+        advance(1) // 60 s left
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "01:00")
+        advance(1) // 59 s left
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "00:59")
+        advance(59) // 0 s left
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "00:00")
+        advance(30) // -30 s
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "00:00")
+        advance(30) // -60 s
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "+1m")
+        advance(3540) // -3600 s
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "+1h")
+        advance(60) // -3660 s
+        XCTAssertEqual(engine.menuBarTime(showSeconds: false), "+1h 1m")
     }
 
     func testAboutToPromptJustBeforeACardOrChime() {
@@ -705,6 +767,7 @@ final class TimerTests: XCTestCase {
 
     @MainActor func testPanelKeysCancelBeforeClosingAndIgnoreRepeatedCommands() throws {
         let preferences = Preferences()
+        engine.setEnoughForToday(true)
         var closed = false
         func press(_ key: String, flags: NSEvent.ModifierFlags = .command, repeating: Bool = false) throws -> Bool {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,

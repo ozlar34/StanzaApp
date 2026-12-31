@@ -15,8 +15,12 @@ final class Preferences: ObservableObject {
     @Published var sounds = SoundChoice(rawValue: UserDefaults.standard.string(forKey: "sounds") ?? "") ?? .reminders {
         didSet { UserDefaults.standard.set(sounds.rawValue, forKey: "sounds") }
     }
-    @Published var teams = UserDefaults.standard.object(forKey: "teams") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(teams, forKey: "teams") }
+    /// Keeps the original "teams" defaults key so existing preferences carry over.
+    @Published var calls = UserDefaults.standard.object(forKey: "teams") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(calls, forKey: "teams") }
+    }
+    @Published var showSeconds = UserDefaults.standard.object(forKey: "showSeconds") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showSeconds, forKey: "showSeconds") }
     }
     @Published var shortcut = UserDefaults.standard.object(forKey: "panelShortcut") as? Bool ?? true {
         didSet { UserDefaults.standard.set(shortcut, forKey: "panelShortcut") }

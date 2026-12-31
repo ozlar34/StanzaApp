@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A kitchen timer. Full is 25 minutes at the desk or the whole break, one mark
-/// is a 25th part. It is drawn again only when the second changes and never animates.
+/// A kitchen timer. Full is 25 minutes at the desk or the whole break, and the
+/// edge marks match the interval so long marks land on whole minutes (or half-minutes
+/// on a 2-minute break). It is drawn again only when the second changes and never animates.
 struct Dial: View {
     let seconds: Int
     var total = TimerEngine.deskDuration
@@ -14,8 +15,17 @@ struct Dial: View {
 
     private var done: Bool { onBreak && seconds <= 0 }
     private var fraction: Double { done ? 1 : min(1, max(0, Double(seconds) / Double(max(1, total)))) }
+    private var tickLayout: (count: Int, majorEvery: Int) {
+        switch max(1, total / 60) {
+        case 2:  return (12, 3) // 10 s per mark, long every 30 s
+        case 5:  return (20, 4) // 15 s per mark, long every 1 min
+        case 15: return (15, 5) // 1 min per mark, long every 5 min
+        default: return (25, 5) // 1 min per mark, long every 5 min
+        }
+    }
 
     var body: some View {
+        let ticks = tickLayout
         Canvas { context, canvas in
             let center = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
             let radius = canvas.width / 2
@@ -26,11 +36,11 @@ struct Dial: View {
             func disc(_ r: CGFloat) -> Path {
                 Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r))
             }
-            for mark in 0..<25 {
-                let long = mark % 5 == 0
+            for mark in 0..<ticks.count {
+                let long = mark % ticks.majorEvery == 0
                 var line = Path()
-                line.move(to: point(Double(mark) / 25, radius - 1))
-                line.addLine(to: point(Double(mark) / 25, radius - (long ? 8 : 5)))
+                line.move(to: point(Double(mark) / Double(ticks.count), radius - 1))
+                line.addLine(to: point(Double(mark) / Double(ticks.count), radius - (long ? 8 : 5)))
                 context.stroke(line, with: .color(theme.tick), style: StrokeStyle(lineWidth: long ? 2 : 1.2, lineCap: .round))
             }
             let plate = radius * (ring ? 0.86 : 0.8)

@@ -9,6 +9,7 @@ final class BreakAlertController {
     private var panel: NSPanel?
     private let model = CardModel()
     private var watcher: AnyCancellable?
+    private var prefsWatcher: AnyCancellable?
     private var isShown = false
     private var openings = 0
 
@@ -28,13 +29,22 @@ final class BreakAlertController {
         // sleep or wake. @Published fires in willSet, so read on the next turn.
         watcher = engine.objectWillChange.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sync() }
+        prefsWatcher = preferences.$thingOnCard.dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.sync() }
         sync()
     }
 
     private func sync() {
         guard let kind = CardModel.visibleKind(for: engine) else { return close() }
-        // A completed break shows no time, so it needs no new picture each second.
-        let seconds = kind == .onBreak ? max(0, engine.currentSeconds) : engine.currentSeconds
+        // A completed break shows no time, and a due reminder shows 00:00 for the first
+        // minute, so avoid redrawing the card on seconds where the image doesn't change.
+        let seconds: Int
+        switch kind {
+        case .onBreak:
+            seconds = max(0, engine.currentSeconds)
+        case .reminder:
+            seconds = engine.currentSeconds > -60 ? max(0, engine.currentSeconds) : engine.currentSeconds
+        }
         if model.canUndoBreak != engine.canUndoBreak { model.canUndoBreak = engine.canUndoBreak }
         if model.total != engine.intervalSeconds { model.total = engine.intervalSeconds }
         if model.until != engine.deadline { model.until = engine.deadline }
@@ -263,6 +273,15 @@ struct BreakCardView: View {
                     removal: .opacity.animation(.easeIn(duration: reduceMotion ? 0.05 : 0.11)))
     }
 
+    private var hasThingText: Bool {
+        onABreak ? next != nil : model.thing.shown != nil
+    }
+
+    private var ringSize: CGFloat {
+        if compact { return hasThingText && !complete ? 112 : 124 }
+        return complete ? 176 : 152
+    }
+
     private var content: some View {
         VStack(spacing: 0) {
             if onABreak && !complete {
@@ -280,10 +299,16 @@ struct BreakCardView: View {
             }
             Spacer(minLength: 4)
             RingClock(seconds: model.seconds, total: onABreak ? model.total : TimerEngine.deskDuration,
-                      onBreak: onABreak, theme: theme, size: compact ? 124 : complete ? 176 : 152)
+                      onBreak: onABreak, theme: theme, size: ringSize)
             Spacer(minLength: 4)
             if onABreak {
-                if let next { Text(next).font(.system(size: 14)).lineLimit(1) }
+                if let next {
+                    Text(next)
+                        .font(.system(size: 13.5))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if let thing = model.thing.shown {
                 ThingLabel(text: thing, done: model.thing.current == nil, theme: theme,
                            onCheck: onCheck, onUncheck: onUncheck)
