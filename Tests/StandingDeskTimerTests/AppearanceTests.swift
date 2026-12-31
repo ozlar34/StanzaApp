@@ -41,6 +41,51 @@ final class AppearanceTests: XCTestCase {
         }
     }
 
+    @MainActor func testDimBackdropFollowsCardAndCornerStyle() async throws {
+        _ = NSApplication.shared
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        var now = Date()
+        let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent("state.json"))
+        engine.now = { now }
+        engine.restoreState()
+        let preferences = Preferences()
+        let savedCorner = preferences.corner
+        defer { preferences.corner = savedCorner }
+        preferences.corner = false
+
+        let controller = BreakAlertController(engine: engine, preferences: preferences)
+        XCTAssertTrue(controller.backdrops.isEmpty)
+
+        now.addTimeInterval(1505)
+        engine.tick()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(controller.backdrops.count, NSScreen.screens.count)
+        for backdrop in controller.backdrops {
+            XCTAssertTrue(backdrop.ignoresMouseEvents)
+            XCTAssertEqual(backdrop.sharingType, .none)
+            XCTAssertEqual(backdrop.contentView?.alphaValue ?? -1, 0.34, accuracy: 0.001)
+        }
+
+        engine.takeBreak()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        for backdrop in controller.backdrops {
+            XCTAssertEqual(backdrop.contentView?.alphaValue ?? -1, 0.24, accuracy: 0.001)
+        }
+
+        engine.backToDesk()
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertTrue(controller.backdrops.isEmpty)
+
+        preferences.corner = true
+        now.addTimeInterval(1505)
+        engine.tick()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(controller.backdrops.isEmpty)
+        engine.dismiss()
+        try await Task.sleep(nanoseconds: 600_000_000)
+    }
+
     func testWordsAreReadableOnEverySurface() throws {
         func light(_ color: Color) throws -> Double {
             let rgb = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))

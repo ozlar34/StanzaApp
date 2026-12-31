@@ -469,6 +469,9 @@ private struct ReminderSetup: View {
             VStack(spacing: 9) {
                 ZStack(alignment: compact ? .topTrailing : .center) {
                     RoundedRectangle(cornerRadius: 7).fill(theme.track)
+                    if !compact {
+                        RoundedRectangle(cornerRadius: 7).fill(.black.opacity(0.34))
+                    }
                     RoundedRectangle(cornerRadius: 3).fill(theme.slice)
                         .frame(width: compact ? 15 : 26, height: compact ? 20 : 35)
                         .padding(compact ? 5 : 0)
@@ -477,7 +480,7 @@ private struct ReminderSetup: View {
                 .accessibilityHidden(true)
                 VStack(spacing: 1) {
                     Text(compact ? "In the corner" : "In the middle").font(.system(size: 12.5, weight: .semibold))
-                    Text(compact ? "Small card" : "Large card").font(.system(size: 11.5)).foregroundStyle(theme.muted)
+                    Text(compact ? "No dimming" : "Dims screens").font(.system(size: 11.5)).foregroundStyle(theme.muted)
                 }
             }
             .padding(10).frame(maxWidth: .infinity)

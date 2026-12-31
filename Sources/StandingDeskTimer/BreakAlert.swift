@@ -2,14 +2,16 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// A nonactivating reminder or break timer. The screens behind it stay as they are.
+/// A nonactivating reminder or break timer, with a click-through dim behind it.
 final class BreakAlertController {
     private let engine: TimerEngine
     private let preferences: Preferences
     private var panel: NSPanel?
+    private(set) var backdrops: [NSWindow] = []
     private let model = CardModel()
     private var watcher: AnyCancellable?
     private var prefsWatcher: AnyCancellable?
+    private var screenWatcher: AnyCancellable?
     private var isShown = false
     private var openings = 0
 
@@ -21,6 +23,7 @@ final class BreakAlertController {
         let card = model.compact ? Self.compactSize : Self.cardSize
         return NSSize(width: card.width + 2 * Self.shadowInset, height: card.height + 2 * Self.shadowInset)
     }
+    var dimLevel: CGFloat { model.kind == .onBreak ? 0.24 : 0.34 }
 
     init(engine: TimerEngine, preferences: Preferences) {
         self.preferences = preferences
@@ -31,6 +34,10 @@ final class BreakAlertController {
             .sink { [weak self] _ in self?.sync() }
         prefsWatcher = preferences.$thingOnCard.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sync() }
+        screenWatcher = NotificationCenter.default
+            .publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncBackdrops() }
         sync()
     }
 
@@ -57,9 +64,23 @@ final class BreakAlertController {
             present()
         } else if model.kind != kind {
             model.show(kind, seconds: seconds)
+            fade(cardTo: 1, dimTo: dimLevel, duration: 0.40)
         } else if model.seconds != seconds {
             model.seconds = seconds
         }
+    }
+
+    private func syncBackdrops() {
+        guard isShown, !model.compact else { return }
+        let frames = NSScreen.screens.map(\.frame)
+        guard backdrops.map(\.frame) != frames else { return }
+        backdrops.forEach { $0.orderOut(nil) }
+        backdrops = NSScreen.screens.map(Self.makeBackdrop)
+        for backdrop in backdrops {
+            backdrop.contentView?.alphaValue = dimLevel
+            backdrop.orderFrontRegardless()
+        }
+        panel?.orderFrontRegardless()
     }
 
     private func present() {
@@ -81,10 +102,18 @@ final class BreakAlertController {
             panel.setFrameOrigin(point)
         }
         panel.ignoresMouseEvents = true
+        let frames = model.compact ? [] : NSScreen.screens.map(\.frame)
+        if backdrops.map(\.frame) != frames {
+            backdrops.forEach { $0.orderOut(nil) }
+            backdrops = model.compact ? [] : NSScreen.screens.map(Self.makeBackdrop)
+            for backdrop in backdrops {
+                backdrop.orderFrontRegardless()
+            }
+        }
         panel.contentView?.layoutSubtreeIfNeeded()
         // Ordering the panel without making it key leaves typing in the current app.
         panel.orderFrontRegardless()
-        fade(to: 1, duration: 0.48)
+        fade(cardTo: 1, dimTo: dimLevel, duration: 0.62)
         // Don't intercept clicks intended for the application underneath on arrival.
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.08 : 0.26)) { [weak self] in
             guard let self, self.isShown, self.openings == opening else { return }
@@ -95,36 +124,70 @@ final class BreakAlertController {
     private func close() {
         guard isShown, let panel else { return }
         isShown = false
+        let closing = openings
         panel.ignoresMouseEvents = true
-        fade(to: 0, duration: 0.36) { [weak self] in
-            guard let self, !self.isShown, self.panel === panel else { return }
+        fade(cardTo: 0, dimTo: 0, duration: 0.36) { [weak self] in
+            guard let self, !self.isShown, self.openings == closing, self.panel === panel else { return }
             panel.orderOut(nil)
             panel.contentView = nil
             self.panel = nil
+            self.backdrops.forEach { $0.orderOut(nil) }
+            self.backdrops.removeAll()
         }
     }
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    /// Core Animation runs the fade, so it stays smooth when the main run loop is busy.
-    private func fade(to target: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
-        guard let panel, let view = panel.contentView, let layer = view.layer else {
-            completion?()
-            return
-        }
+    // Commit once. Each screen's compositor can then sample the same curve at
+    // its own refresh rate, even when the main run loop is busy.
+    private func fade(cardTo cardAlpha: CGFloat, dimTo dimAlpha: CGFloat, duration: TimeInterval,
+                      completion: (() -> Void)? = nil) {
+        let duration = reduceMotion ? 0.16 : duration
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock(completion)
-        // Reverse in flight from the image on screen, not the last target.
-        let start = layer.presentation()?.opacity ?? layer.opacity
-        view.alphaValue = target
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = start
-        fade.toValue = target
-        fade.duration = reduceMotion ? 0.16 : duration
-        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        layer.add(fade, forKey: "opacity")
+        func animate(_ window: NSWindow, to target: CGFloat, over seconds: TimeInterval) {
+            guard let view = window.contentView, let layer = view.layer else { return }
+            // Reverse in flight from the image on screen, not the last target.
+            let start = layer.presentation()?.opacity ?? layer.opacity
+            view.alphaValue = target
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = start
+            fade.toValue = target
+            fade.duration = seconds
+            // The default cadence can be lower than an external display's refresh rate.
+            if let fps = window.screen?.maximumFramesPerSecond, fps > 60 {
+                fade.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: Float(fps), preferred: Float(fps))
+            }
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(fade, forKey: "opacity")
+        }
+        // Let the card come into focus just ahead of the surrounding dim.
+        if let panel { animate(panel, to: cardAlpha, over: min(duration, 0.48)) }
+        for backdrop in backdrops { animate(backdrop, to: dimAlpha, over: duration) }
         CATransaction.commit()
+    }
+
+    /// Black, click-through, never key: typing still reaches the app below.
+    private static func makeBackdrop(for screen: NSScreen) -> NSWindow {
+        let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        w.setFrame(screen.frame, display: false)
+        w.animationBehavior = .none
+        w.backgroundColor = .clear
+        let shade = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        shade.wantsLayer = true
+        shade.layer?.backgroundColor = NSColor.black.cgColor
+        shade.alphaValue = 0
+        w.contentView = shade
+        w.isOpaque = false
+        w.hasShadow = false
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        // Over app windows, under the card (.statusBar) and the menu bar.
+        w.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        w.sharingType = .none
+        return w
     }
 
     private func makePanel() -> NSPanel {
