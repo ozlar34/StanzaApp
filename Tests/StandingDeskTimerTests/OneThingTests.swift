@@ -58,15 +58,12 @@ final class OneThingTests: XCTestCase {
         XCTAssertEqual(engine.currentSeconds, 1200)
     }
 
-    func testKeepGoingOnlyWhenDue() {
+    func testSnoozeKeepsThing() {
         engine.startThing("Draft")
-        advance(300)
-        engine.keepGoing()
-        XCTAssertEqual(engine.currentSeconds, 1200)
-        advance(1201)
+        advance(1501)
         XCTAssertTrue(engine.reminderVisible)
-        engine.keepGoing()
-        XCTAssertEqual(engine.currentSeconds, 1500)
+        engine.snooze(minutes: 10)
+        XCTAssertEqual(engine.currentSeconds, 600)
         XCTAssertFalse(engine.reminderVisible)
         XCTAssertEqual(engine.oneThing.current, "Draft")
     }

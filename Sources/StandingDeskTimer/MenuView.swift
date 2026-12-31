@@ -339,14 +339,7 @@ struct MenuView: View {
     }
 
     @ViewBuilder private var toolbar: some View {
-        if canSnooze && thing.current != nil && !pickingSnooze {
-            HStack(spacing: 0) {
-                breakAction.buttonStyle(GlassButton(.primary))
-                Button("Keep going", action: engine.keepGoing).buttonStyle(GlassButton(.secondary))
-                    .help("Another 25 minutes on the same thing (⌘3)")
-                postureAction.buttonStyle(GlassButton(.secondary))
-            }
-        } else if canSnooze {
+        if canSnooze {
             ReminderActions(open: Binding(get: { pickingSnooze }, set: { preferences.page = $0 ? .snooze : .timer }),
                             menu: true, onSnooze: { engine.snooze(minutes: $0) }) {
                 HStack(spacing: 0) {
@@ -361,7 +354,7 @@ struct MenuView: View {
                 Button("Remind in 5 min") { engine.snooze() }
                     .buttonStyle(GlassButton(.secondary))
                     .help("Snooze for 5 minutes (⌘5)")
-                Button(thing.current != nil ? "Keep going" : "Restart 25 min", action: engine.restartTimer)
+                Button("Restart 25 min", action: engine.restartTimer)
                     .buttonStyle(GlassButton(.secondary))
             }
         } else {
@@ -383,13 +376,6 @@ struct MenuView: View {
             ForEach(PanelCommand.available(for: engine)) { command in
                 Button(command.title, action: command.perform)
                     .keyboardShortcut(KeyEquivalent(Character(command.key)))
-            }
-            if canSnooze && thing.current != nil {
-                Menu("Snooze for…") {
-                    ForEach(TimerEngine.snoozeMinutes, id: \.self) { minutes in
-                        Button("\(minutes) minutes") { engine.snooze(minutes: minutes) }
-                    }
-                }
             }
             if !paused {
                 Menu("Pause for…") {

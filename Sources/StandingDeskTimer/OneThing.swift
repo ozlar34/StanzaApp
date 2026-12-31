@@ -82,10 +82,4 @@ extension TimerEngine {
     func checkThing() { updateThing { $0.check() } }
     func uncheckThing() { updateThing { $0.uncheck() } }
     func setEnoughForToday(_ value: Bool) { updateThing { $0.setEnough(value, at: now()) } }
-
-    /// Another 25 minutes on the same thing.
-    func keepGoing() {
-        guard isBreakDue else { return }
-        restartTimer()
-    }
 }

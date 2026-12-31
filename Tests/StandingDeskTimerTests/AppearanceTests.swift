@@ -263,7 +263,6 @@ final class AppearanceTests: XCTestCase {
         model.posture = engine.posture
         model.canUndoBreak = engine.canUndoBreak
         model.thing = engine.oneThing
-        model.canKeepGoing = engine.oneThing.current != nil
         model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
         model.pickingSnooze = pickingSnooze
         return BreakCardView(model: model, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})

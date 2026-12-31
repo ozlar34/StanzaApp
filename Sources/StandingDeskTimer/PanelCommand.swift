@@ -42,7 +42,6 @@ struct PanelCommand: Identifiable {
             add("Break", "1", engine.takeBreak)
             if engine.isBreakDue {
                 add(engine.postureAction, "2", engine.switchPosture)
-                if engine.oneThing.current != nil { add("Keep going", "3", engine.keepGoing) }
                 add("Snooze for 5 min", "5") { engine.snooze() }
                 if engine.reminderVisible { add("Dismiss reminder", ".", engine.dismiss) }
             }

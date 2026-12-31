@@ -27,7 +27,7 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 ## One thing for today
 
 - **Choose** one thing you want to get done today and press Start. It begins a fresh 25 minutes and stays above the clock. **Not today** leaves only the movement timer until tomorrow. Changed your mind? Use **⋯ → Choose one thing for today…**.
-- **When 25 minutes are over**, choose Break, Keep going or change position. Keep going starts another 25 minutes on the same thing. Snooze moves to the ⋯ menu.
+- **When 25 minutes are over**, choose Break, change position or Snooze. Your one thing stays on the reminder and keeps its place after a snooze.
 - **Check it** with the circle in the panel or on the reminder. Stanza asks what's next, or choose **Enough for today**. The clock keeps running, so checking off small things never postpones your break. Click the check again to undo it.
 - **Click its name** to change it without touching the clock.
 - **Overnight** an unfinished thing becomes a suggestion for the next day. Days change at 4 am. Stanza keeps no history.
@@ -50,7 +50,6 @@ Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. The remind
 | --- | --- |
 | ⌘1 | Start a break, return to the desk or resume a paused timer |
 | ⌘2 | Change position when due and start 25 minutes |
-| ⌘3 | Keep going for 25 minutes on your one thing |
 | ⌘5 | Snooze a due reminder for five minutes |
 | ⌘P | Pause |
 | ⌘Z | Undo an early break within 10 seconds |

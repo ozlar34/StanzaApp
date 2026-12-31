@@ -37,8 +37,6 @@ final class BreakAlertController {
         if model.posture != engine.posture { model.posture = engine.posture }
         let thing = preferences.thingOnCard ? engine.oneThing : OneThing()
         if model.thing != thing { model.thing = thing }
-        let canKeepGoing = engine.oneThing.current != nil
-        if model.canKeepGoing != canKeepGoing { model.canKeepGoing = canKeepGoing }
         if !isShown {
             model.compact = preferences.corner
             model.show(kind, seconds: engine.currentSeconds)
@@ -189,7 +187,6 @@ final class BreakAlertController {
             onBack: { [weak self] in self?.engine.backToDesk() },
             onClose: { [weak self] in self?.engine.dismiss() },
             onUndo: { [weak self] in self?.engine.undoBreak() },
-            onKeepGoing: { [weak self] in self?.engine.keepGoing() },
             onCheck: { [weak self] in self?.engine.checkThing() },
             onUncheck: { [weak self] in self?.engine.uncheckThing() }
         )
@@ -216,7 +213,6 @@ final class CardModel: ObservableObject {
     @Published var pickingSnooze = false
     @Published var canUndoBreak = false
     @Published var thing = OneThing()
-    @Published var canKeepGoing = false
 
     static func visibleKind(for engine: TimerEngine) -> Kind? {
         switch engine.state {
@@ -252,7 +248,6 @@ struct BreakCardView: View {
     let onBack: () -> Void
     let onClose: () -> Void
     var onUndo: () -> Void = {}
-    var onKeepGoing: () -> Void = {}
     var onCheck: () -> Void = {}
     var onUncheck: () -> Void = {}
 
@@ -335,12 +330,6 @@ struct BreakCardView: View {
         .accessibilityHint("Starts a new 25-minute interval")
     }
 
-    private var keepGoingButton: some View {
-        Button("Keep going", action: onKeepGoing)
-            .help("Another 25 minutes on the same thing")
-            .accessibilityHint("Starts a new 25-minute interval")
-    }
-
     private var message: some View {
         let compact = model.compact
         let prompt = model.posture == .sitting ? "Take a short walk or stand up." : "Take a short break or sit down."
@@ -387,19 +376,10 @@ struct BreakCardView: View {
             message
                 .padding(.leading, 6).padding(.top, 5)
             Spacer()
-            if model.canKeepGoing {
+            ReminderActions(open: $model.pickingSnooze, onSnooze: onSnooze) {
                 HStack(spacing: 9) {
                     breakButton.buttonStyle(DeskButton(emphasis: .primary)).frame(width: 156)
-                    keepGoingButton.buttonStyle(DeskButton()).frame(width: 124)
                     postureButton.buttonStyle(DeskButton()).frame(width: 147)
-                    Spacer(minLength: 0)
-                }
-            } else {
-                ReminderActions(open: $model.pickingSnooze, onSnooze: onSnooze) {
-                    HStack(spacing: 9) {
-                        breakButton.buttonStyle(DeskButton(emphasis: .primary)).frame(width: 156)
-                        postureButton.buttonStyle(DeskButton()).frame(width: 147)
-                    }
                 }
             }
         }
@@ -494,10 +474,6 @@ struct BreakCardView: View {
                 }
                 Spacer(minLength: 0)
                 Button("Hide timer", action: onClose).frame(width: 95)
-            } else if model.canKeepGoing {
-                breakButton.buttonStyle(CardButton(theme: theme, emphasis: .primary)).frame(width: 103)
-                keepGoingButton
-                postureButton
             } else {
                 if model.pickingSnooze {
                     ForEach(TimerEngine.snoozeMinutes, id: \.self) { minutes in
