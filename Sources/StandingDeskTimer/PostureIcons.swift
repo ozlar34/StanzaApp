@@ -19,6 +19,11 @@ enum PostureIcon {
         Image(nsImage: glyph(panel: true)).renderingMode(.template)
     }
 
+    /// Smaller figure for compact headers and banners.
+    var smallImage: Image {
+        Image(nsImage: glyph(side: 13)).renderingMode(.template)
+    }
+
     func statusImage(paused: Bool, meeting: Bool) -> NSImage {
         let title: String
         switch self {
@@ -65,9 +70,12 @@ enum PostureIcon {
     }
 
     private func glyph(panel: Bool) -> NSImage {
+        glyph(side: panel ? 16 : 18, panel: panel)
+    }
+
+    private func glyph(side: CGFloat, panel: Bool = true) -> NSImage {
         // Draw in an 18 pt square with the origin at top left. The status
         // canvas and the panel can tint the same alpha mask independently.
-        let side: CGFloat = panel ? 16 : 18
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
@@ -115,5 +123,42 @@ enum PostureIcon {
         }
         image.isTemplate = true
         return image
+    }
+}
+
+/// Minimalist kitchen-timer tomato mark for Pomodoro long breaks.
+struct TomatoMark: View {
+    var size: CGFloat = 14
+    var active = true
+    let theme: Theme
+
+    var body: some View {
+        Canvas { context, canvas in
+            let s = min(canvas.width, canvas.height) / 18
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+
+            // Plump tomato silhouette with a gentle dimple under the stem.
+            var body = Path()
+            body.move(to: p(9, 6.1))
+            body.addCurve(to: p(15.6, 10.7), control1: p(11.8, 5.1), control2: p(15.6, 6.8))
+            body.addCurve(to: p(9, 16.3), control1: p(15.6, 14.3), control2: p(12.6, 16.3))
+            body.addCurve(to: p(2.4, 10.7), control1: p(5.4, 16.3), control2: p(2.4, 14.3))
+            body.addCurve(to: p(9, 6.1), control1: p(2.4, 6.8), control2: p(6.2, 5.1))
+            body.closeSubpath()
+            context.fill(body, with: .color(active ? theme.slice : theme.muted.opacity(0.65)))
+
+            // Tiny stem and two calyx leaves.
+            var stem = Path()
+            stem.move(to: p(9, 5.6))
+            stem.addQuadCurve(to: p(9.7, 2.4), control: p(9.0, 3.6))
+            stem.move(to: p(5.6, 4.7))
+            stem.addQuadCurve(to: p(9, 5.7), control: p(7.4, 4.4))
+            stem.addQuadCurve(to: p(12.4, 4.7), control: p(10.6, 4.4))
+            let leafColor = active ? Color(hex: 0x3D8B4F) : theme.muted.opacity(0.65)
+            context.stroke(stem, with: .color(leafColor),
+                           style: StrokeStyle(lineWidth: 1.55 * s, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

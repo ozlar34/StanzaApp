@@ -56,6 +56,9 @@ final class BreakAlertController {
         if model.total != engine.intervalSeconds { model.total = engine.intervalSeconds }
         if model.until != engine.deadline { model.until = engine.deadline }
         if model.posture != engine.posture { model.posture = engine.posture }
+        if model.isLongBreak != engine.isLongBreak { model.isLongBreak = engine.isLongBreak }
+        if model.pendingPosture != engine.pendingPosture { model.pendingPosture = engine.pendingPosture }
+        if model.skipNextSwitch != engine.skipNextSwitch { model.skipNextSwitch = engine.skipNextSwitch }
         let thing = preferences.thingOnCard ? engine.oneThing : OneThing()
         if model.thing != thing { model.thing = thing }
         if !isShown {
@@ -216,17 +219,14 @@ final class BreakAlertController {
                 guard let self, self.engine.isBreakDue else { return }
                 self.engine.takeBreak()
             },
-            onPosture: { [weak self] in
-                guard let self, self.engine.isBreakDue else { return }
-                self.engine.switchPosture()
-            },
             onSnooze: { [weak self] minutes in self?.engine.snooze(minutes: minutes) },
             onLength: { [weak self] minutes in self?.engine.setBreak(minutes: minutes) },
             onBack: { [weak self] in self?.engine.backToDesk() },
             onClose: { [weak self] in self?.engine.dismiss() },
             onUndo: { [weak self] in self?.engine.undoBreak() },
             onCheck: { [weak self] in self?.engine.checkThing() },
-            onUncheck: { [weak self] in self?.engine.uncheckThing() }
+            onUncheck: { [weak self] in self?.engine.uncheckThing() },
+            onToggleSkip: { [weak self] in self?.engine.toggleSkipNextSwitch() }
         )
         .padding(Self.shadowInset))
         host.frame = NSRect(origin: .zero, size: size)
@@ -252,7 +252,15 @@ final class CardModel: ObservableObject {
     /// When the break ends.
     @Published var until: Date?
     @Published var canUndoBreak = false
+    @Published var isLongBreak = false
+    @Published var pendingPosture: Posture?
+    @Published var skipNextSwitch = false
     @Published var thing = OneThing()
+
+    var nextPostureChange: Posture? {
+        guard kind == .onBreak, !skipNextSwitch else { return nil }
+        return pendingPosture
+    }
 
     static func visibleKind(for engine: TimerEngine) -> Kind? {
         switch engine.state {
@@ -282,7 +290,6 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
 struct BreakCardView: View {
     @ObservedObject var model: CardModel
     let onBreak: () -> Void
-    let onPosture: () -> Void
     let onSnooze: (_ minutes: Int) -> Void
     var onLength: (_ minutes: Int) -> Void = { _ in }
     let onBack: () -> Void
@@ -290,6 +297,7 @@ struct BreakCardView: View {
     var onUndo: () -> Void = {}
     var onCheck: () -> Void = {}
     var onUncheck: () -> Void = {}
+    var onToggleSkip: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -300,9 +308,16 @@ struct BreakCardView: View {
     private var complete: Bool { onABreak && model.seconds <= 0 }
     private var theme: Theme { .of(scheme, alert: !onABreak) }
     private var next: String? { model.thing.current.map { "Next: " + $0 } }
+    private var hasSwitchBanner: Bool { onABreak && !complete && model.pendingPosture != nil }
 
     private var headline: String {
-        complete ? "Break complete" : onABreak ? "On a break" : "Time to move"
+        if complete {
+            if let change = model.nextPostureChange {
+                return change == .standing ? "Stand up next" : "Sit down next"
+            }
+            return "Break complete"
+        }
+        return onABreak ? (model.isLongBreak ? "Long break" : "On a break") : "Time to move"
     }
 
     var body: some View {
@@ -341,19 +356,28 @@ struct BreakCardView: View {
     }
 
     private var ringSize: CGFloat {
-        if compact { return hasThingText && !complete ? 112 : 124 }
-        return complete ? 176 : 152
+        if compact {
+            if hasSwitchBanner { return hasThingText ? 96 : 108 }
+            return hasThingText && !complete ? 112 : 124
+        }
+        if complete { return model.pendingPosture != nil ? 160 : 176 }
+        if hasSwitchBanner { return hasThingText ? 116 : 128 }
+        return 152
     }
 
     private var content: some View {
         VStack(spacing: 0) {
             if onABreak && !complete {
-                Text(TimerEngine.until(headline, model.until))
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 5) {
+                    if model.isLongBreak { TomatoMark(size: 13, theme: theme) }
+                    Text(TimerEngine.until(headline, model.until))
+                }
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted)
+                .accessibilityAddTraits(.isHeader)
             } else {
                 Text(headline)
                     .font(.system(size: compact ? 18 : 21, weight: .semibold)).tracking(-0.4)
+                    .foregroundStyle(complete && model.nextPostureChange != nil ? theme.accent : theme.ink)
                     .accessibilityAddTraits(.isHeader)
             }
             if complete {
@@ -365,12 +389,27 @@ struct BreakCardView: View {
                       onBreak: onABreak, theme: theme, size: ringSize)
             Spacer(minLength: 4)
             if onABreak {
-                if let next {
-                    Text(next)
-                        .font(.system(size: 13.5))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2).truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
+                if complete, let pending = model.pendingPosture {
+                    let current = pending.opposite
+                    Button(model.skipNextSwitch
+                           ? (pending == .standing ? "Stand up next instead" : "Sit down next instead")
+                           : "Stay \(current.title.lowercased()) instead",
+                           action: onToggleSkip)
+                        .buttonStyle(CalmButton(theme: theme, kind: .plain))
+                } else {
+                    VStack(spacing: 6) {
+                        if let pending = model.pendingPosture {
+                            PostureSwitchBanner(target: pending, skipped: model.skipNextSwitch,
+                                                compact: compact, theme: theme, onToggle: onToggleSkip)
+                        }
+                        if let next {
+                            Text(next)
+                                .font(.system(size: compact ? 12.5 : 13.5))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(hasSwitchBanner ? 1 : 2).truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             } else if let thing = model.thing.shown {
                 ThingLabel(text: thing, done: model.thing.current == nil, theme: theme,
@@ -395,21 +434,14 @@ struct BreakCardView: View {
                 MinuteRow(title: "Break for", minutes: TimerEngine.breakMinutes, selected: model.total / 60, theme: theme,
                           allowed: { model.seconds + $0 * 60 - model.total > 0 }, action: onLength)
             } else {
-                HStack(spacing: 8) {
-                    Button(action: onBreak) {
-                        HStack(spacing: 6) {
-                            PostureIcon.away.panelImage
-                            Text("Break")
-                        }
+                Button(action: onBreak) {
+                    HStack(spacing: 6) {
+                        PostureIcon.away.panelImage
+                        Text("Break")
                     }
-                    .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
-                    .help("Start a 5-minute break. You can then make it 2 or 15.")
-                    Button(model.posture.alternative, action: onPosture)
-                        .buttonStyle(CalmButton(theme: theme, wide: true))
-                        .help("Starts a new 25-minute interval")
-                        .accessibilityValue("Now " + model.posture.title.lowercased())
-                        .accessibilityHint("Starts a new 25-minute interval")
                 }
+                .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
+                .help("Start a 5-minute break. You can then make it 2 or 15.")
                 MinuteRow(title: "Snooze for", minutes: TimerEngine.snoozeMinutes, theme: theme, action: onSnooze)
             }
         }
@@ -428,5 +460,43 @@ struct BreakCardView: View {
         .accessibilityLabel(onABreak ? "Hide break timer" : "Dismiss reminder")
         .help(onABreak ? "Hide timer. The break continues in the menu bar." : "Dismiss for this interval. The timer stays overdue.")
         .accessibilityHint(onABreak ? "The break continues in the menu bar." : "No more prompts this interval. The timer stays overdue.")
+    }
+}
+
+/// Calm notice shown during a break when the next session changes posture.
+struct PostureSwitchBanner: View {
+    let target: Posture
+    let skipped: Bool
+    var compact = false
+    let theme: Theme
+    let onToggle: () -> Void
+
+    var body: some View {
+        let current = target.opposite
+        HStack(spacing: 6) {
+            if !skipped {
+                target.icon.smallImage
+                    .foregroundStyle(theme.accent)
+            }
+            Text(skipped
+                 ? "Staying \(current.title.lowercased())"
+                 : (target == .standing ? "Stand up next" : "Sit down next"))
+                .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
+                .foregroundStyle(skipped ? theme.muted : theme.accent)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(skipped ? "Undo" : "Stay \(current.title.lowercased())", action: onToggle)
+                .buttonStyle(.plain)
+                .font(.system(size: compact ? 11 : 11.5, weight: .medium))
+                .foregroundStyle(theme.muted)
+                .underline()
+                .lineLimit(1)
+        }
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 6 : 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.accent.opacity(0.11))
+        )
     }
 }

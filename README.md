@@ -6,28 +6,30 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
-  <img src="docs/panel-light.png" alt="Stanza counting down, offering a break or a change of position, and paused for a meeting">
+  <img src="docs/panel-light.png" alt="Stanza counting down, offering a break and snooze times, and paused for a meeting">
 </picture>
 
 ## A working day
 
-- **At your desk** choose Stand up or Sit down. Adjusting your posture before a reminder keeps the countdown. Stanza uses your selection and never measures your posture.
-- **After 25 minutes** choose Break, Stand instead or Sit instead. Changing position when a reminder is due starts a fresh 25 minutes. Snooze (5, 10 or 15 min) counts from the moment you click. The card is red, so it stands out. The full card dims the screens behind it; the corner card leaves them as they are.
+- **At your desk** choose Stand up or Sit down. Adjusting your posture keeps the countdown. Stanza uses your selection and never measures your posture.
+- **Sit / stand rhythm** (optional, in **⋯ → Sit / stand rhythm…**) lets you alternate posture across 25-minute sessions — for example, **3 sitting sessions then 1 standing session** (default), or any mix of 1 to 4 sitting and 1 to 4 standing sessions. During the break before a switch, Stanza shows **Stand up next** (or **Sit down next**), with a **Stay sitting / Stay standing** override if you need to skip it. Partial sessions and mid-session idle resets do not advance the cycle; days reset to Sitting 1 at 4 am.
+- **Pomodoro long breaks** (optional, in **⋯ → Sit / stand rhythm…**) automatically start a **15-minute long break** at the end of each full cycle (or every 4 completed sessions when the posture rhythm is off), marked with a tomato icon. You can still choose 2′ or 5′ on the break card.
+- **After 25 minutes** choose Break or Snooze (5, 10 or 15 min, counted from the moment you click). The card is red, so it stands out. The full card dims the screens behind it; the corner card leaves them as they are.
 - **When you're busy** the reminder stays up while you're at your desk. Choose 5, 10 or 15 under **Snooze for** in either view to be asked again in that many minutes. Closing with × silences this interval. The panel then offers the snooze times or Restart 25. A plus sign in the menu bar shows time past zero.
-- **On a break** the ring turns blue and counts down five minutes. Choose 2, 5 or 15 minutes under **Break for** to change the length of this break. The time you were already away counts. Return earlier with Back to desk or stay away longer. When the break is over, the next input starts desk time. Closing the card hides it while the clock continues. Choose **⋯ → Show break timer** to bring it back.
+- **On a break** the ring turns blue and counts down five minutes (or 15 for a Pomodoro long break). Choose 2, 5 or 15 minutes under **Break for** to change the length of this break. The time you were already away counts. Return earlier with Back to desk or stay away longer. When the break is over, the next input starts desk time. Closing the card hides it while the clock continues. Choose **⋯ → Show break timer** to bring it back.
 - **Started a break by mistake?** For the first 10 seconds of an early break, Undo break restores the original desk or snooze deadline. A pause, lock, restart or relaunch ends the undo window.
-- **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return. A running walk continues across sleep.
+- **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return (and advances the posture cycle only if the 25-minute session had already finished). A running walk continues across sleep.
 - **Without locking**, five minutes of inactivity can also count as a break before a reminder appears. Once visible, the reminder stays up through inactivity. Apps keeping the display awake can suppress this check. Quiet reading can look like an absence. Stanza reads an idle counter and cannot tell whether you exercised.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
-  <img src="docs/card-light.png" alt="A red reminder with Break, Stand instead and snooze times, a break countdown in a blue ring and a completed break">
+  <img src="docs/card-light.png" alt="A red reminder with Break and snooze times, a 15-minute Pomodoro long break, a break countdown with Stand up next, and a completed break">
 </picture>
 
 ## One thing for today
 
 - **Choose** one thing you want to get done today and press Start. It begins a fresh 25 minutes and stays below the clock. **Not today** leaves only the movement timer until tomorrow. Changed your mind? Use **⋯ → Choose one thing for today…**.
-- **When 25 minutes are over**, choose Break, change position or Snooze. Your one thing stays on the reminder and keeps its place after a snooze.
+- **When 25 minutes are over**, choose Break or Snooze. Your one thing stays on the reminder and keeps its place after a snooze.
 - **Check it** with the circle in the panel or on the reminder. Stanza asks what's next, or choose **Enough for today**. The clock keeps running, so checking off small things never postpones your break. Click the check again to undo it.
 - **Click its name** to change it without touching the clock, or choose **⋯ → Clear your one thing** to drop it without marking it done.
 - **Overnight** an unfinished thing becomes a suggestion for the next day. Days change at 4 am. Stanza keeps no history.
@@ -49,7 +51,6 @@ Click the menu bar timer or press **⌃⇧⌘S** to toggle the panel. Right-clic
 | Shortcut | Action |
 | --- | --- |
 | ⌘1 | Start a break, return to the desk or resume a paused timer |
-| ⌘2 | Change position when due and start 25 minutes |
 | ⌘5 | Snooze a due reminder for five minutes |
 | ⌘P | Pause |
 | ⌘Z | Undo an early break within 10 seconds |

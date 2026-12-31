@@ -23,19 +23,17 @@ final class TimerTests: XCTestCase {
         engine.tick(idle: idle, displayHeld: held)
     }
 
-    func testPostureCorrectionAndAcceptance() {
+    func testPostureCorrectionKeepsCountdownEvenWhenDue() {
         advance(400)
         engine.setPosture(.standing)
         XCTAssertEqual(engine.currentSeconds, 1100)
         advance(1102)
         XCTAssertTrue(engine.isBreakDue)
         engine.setPosture(.sitting)
-        XCTAssertEqual(engine.currentSeconds, 1500)
-        XCTAssertFalse(engine.reminderVisible)
-        advance(1500)
-        engine.setPosture(.standing)
-        XCTAssertEqual(engine.currentSeconds, 1500)
-        XCTAssertEqual(engine.posture, .standing)
+        // Changing posture never replaces a break or restarts the clock.
+        XCTAssertTrue(engine.isBreakDue)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.posture, .sitting)
     }
 
     func testCountdownRingUsesCurrentInterval() {
@@ -408,13 +406,14 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.currentSeconds, 1499)
     }
 
-    func testPostureChangeUsesDeadlineBetweenTicks() {
+    func testPostureChangeKeepsOverdueStateBetweenTicks() {
         advance(1499.5)
         date.addTimeInterval(0.5)
         engine.setPosture(.standing)
         advance(1)
-        XCTAssertEqual(engine.currentSeconds, 1499)
-        XCTAssertFalse(engine.reminderVisible)
+        XCTAssertTrue(engine.isBreakDue)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.posture, .standing)
     }
 
     func testFirstLaunchDoesNotReportMissingStateAsFailure() {
@@ -735,11 +734,156 @@ final class TimerTests: XCTestCase {
         try run("5")
         XCTAssertEqual(engine.currentSeconds, 300)
         advance(300)
-        try run("2")
-        XCTAssertEqual(engine.posture, .standing)
-        XCTAssertEqual(engine.postureAction, "Sit down")
+        XCTAssertNil(PanelCommand.available(for: engine).first { $0.key == "2" })
+        XCTAssertEqual(engine.postureAction, "Stand up")
+    }
+
+    func testSitStandRhythmThreeSitOneStandAndPomodoroLongBreak() {
+        engine.updateRhythm(enabled: true, sit: 3, stand: 1, pomodoroLongBreak: true)
+        XCTAssertEqual(engine.posture, .sitting)
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 1 of 3")
+
+        // Session 1 (Sit 1/3) -> normal 5-min break, stays sitting.
         advance(1500)
-        XCTAssertEqual(engine.postureAction, "Sit instead")
+        engine.takeBreak()
+        XCTAssertEqual(engine.intervalSeconds, 300)
+        XCTAssertFalse(engine.isLongBreak)
+        XCTAssertNil(engine.nextPostureChange)
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .sitting)
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 2 of 3")
+
+        // Session 2 (Sit 2/3) with snooze still counts as completed.
+        advance(1500)
+        engine.snooze(minutes: 5)
+        advance(120)
+        engine.takeBreak()
+        XCTAssertEqual(engine.intervalSeconds, 300)
+        XCTAssertNil(engine.nextPostureChange)
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .sitting)
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 3 of 3")
+
+        // Session 3 (Sit 3/3) -> break signals Stand up next, auto-switches on return.
+        advance(1500)
+        engine.takeBreak()
+        XCTAssertEqual(engine.intervalSeconds, 300)
+        XCTAssertFalse(engine.isLongBreak)
+        XCTAssertEqual(engine.nextPostureChange, .standing)
+        advance(305, idle: 305)
+        XCTAssertEqual(engine.caption, "Stand up next")
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertEqual(engine.rhythmCaption, "Standing")
+        XCTAssertTrue(engine.rhythm.nextBreakIsLong)
+
+        // Session 4 (Standing) -> Pomodoro 15-min long break, signals Sit down next.
+        advance(1500)
+        engine.takeBreak()
+        XCTAssertEqual(engine.intervalSeconds, 900)
+        XCTAssertEqual(engine.currentSeconds, 900)
+        XCTAssertTrue(engine.isLongBreak)
+        XCTAssertEqual(engine.nextPostureChange, .sitting)
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .sitting)
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 1 of 3")
+        XCTAssertFalse(engine.isLongBreak)
+    }
+
+    func testRhythmIdleAndEarlyBreakDoNotAdvanceCycle() {
+        engine.updateRhythm(enabled: true, sit: 3, stand: 1)
+        // Finish session 1 so we are on Sitting 2 of 3.
+        advance(1500)
+        engine.takeBreak()
+        engine.backToDesk()
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 2 of 3")
+
+        // Early break at 10 minutes does not advance cycle.
+        advance(600)
+        engine.takeBreak()
+        XCTAssertNil(engine.nextPostureChange)
+        engine.backToDesk()
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 2 of 3")
+
+        // Idle 5 minutes mid-session resets clock but keeps Sitting 2 of 3.
+        advance(500)
+        advance(300, idle: 300)
+        XCTAssertEqual(engine.state, .away)
+        advance(5, idle: 0)
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 2 of 3")
+
+        // Long lock while reminder is already due counts the session and advances to Sitting 3 of 3.
+        advance(1500)
+        XCTAssertTrue(engine.isBreakDue)
+        engine.systemPause()
+        date.addTimeInterval(360)
+        engine.systemResume()
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 3 of 3")
+        XCTAssertEqual(engine.currentSeconds, 1500)
+    }
+
+    func testRhythmSkipSwitchUndoAndNewDayReset() {
+        engine.updateRhythm(enabled: true, sit: 1, stand: 1)
+        // Finish Sitting -> break offers Stand up next.
+        advance(1500)
+        engine.takeBreak()
+        XCTAssertEqual(engine.nextPostureChange, .standing)
+        // User decides to stay sitting this turn.
+        engine.toggleSkipNextSwitch()
+        XCTAssertNil(engine.nextPostureChange)
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .sitting)
+        // Next completed sitting session offers Stand up next again.
+        advance(1500)
+        engine.takeBreak()
+        XCTAssertEqual(engine.nextPostureChange, .standing)
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .standing)
+
+        // Undo early break during snooze restores rhythm state.
+        advance(1500)
+        engine.snooze(minutes: 5)
+        advance(60)
+        engine.takeBreak()
+        XCTAssertEqual(engine.nextPostureChange, .sitting)
+        engine.undoBreak()
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertTrue(engine.sessionCompleted)
+
+        // Persistence round-trip preserves rhythm and pending posture.
+        engine.takeBreak()
+        reload()
+        XCTAssertEqual(engine.nextPostureChange, .sitting)
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .sitting)
+
+        // Next morning after 4 am resets cycle to Sitting 1.
+        engine.updateRhythm(enabled: true, sit: 3, stand: 1)
+        advance(1500)
+        engine.takeBreak()
+        engine.backToDesk()
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 2 of 3")
+        date.addTimeInterval(24 * 3600)
+        engine.tick()
+        XCTAssertEqual(engine.rhythmCaption, "Sitting 1 of 3")
+        XCTAssertEqual(engine.posture, .sitting)
+    }
+
+    func testPomodoroLongBreakWithoutPostureRhythm() {
+        engine.updateRhythm(enabled: false, pomodoroLongBreak: true)
+        for i in 1...3 {
+            advance(1500)
+            engine.takeBreak()
+            XCTAssertEqual(engine.intervalSeconds, 300, "Break \(i) should be 5 min")
+            XCTAssertFalse(engine.isLongBreak)
+            engine.backToDesk()
+        }
+        XCTAssertTrue(engine.rhythm.nextBreakIsLong)
+        advance(1500)
+        engine.takeBreak()
+        XCTAssertEqual(engine.intervalSeconds, 900)
+        XCTAssertTrue(engine.isLongBreak)
     }
 
     @MainActor func testSetupBlocksTimerShortcutsAndEscapeReturnsToWelcome() throws {

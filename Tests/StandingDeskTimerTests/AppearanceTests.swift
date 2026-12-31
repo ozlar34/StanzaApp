@@ -13,7 +13,7 @@ final class AppearanceTests: XCTestCase {
             var minutes: [Int] = []
             var breaks = 0
             let host = FirstClickHostingView(rootView: BreakCardView(
-                model: model, onBreak: { breaks += 1 }, onPosture: {}, onSnooze: { minutes.append($0) },
+                model: model, onBreak: { breaks += 1 }, onSnooze: { minutes.append($0) },
                 onBack: {}, onClose: {}))
             let size = compact ? BreakAlertController.compactSize : BreakAlertController.cardSize
             XCTAssertEqual(host.fittingSize, size)
@@ -195,6 +195,40 @@ final class AppearanceTests: XCTestCase {
         changing.page = .change
         let choosingThing = Preferences()
         choosingThing.page = .choose
+        let rhythmPage = Preferences()
+        rhythmPage.page = .rhythm
+
+        let rhythmDesk = timer(378)
+        rhythmDesk.updateRhythm(enabled: true, sit: 3, stand: 1, pomodoroLongBreak: true)
+        rhythmDesk.setEnoughForToday(true)
+        let rhythmStandNext = timer(0)
+        rhythmStandNext.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true)
+        rhythmStandNext.setEnoughForToday(true)
+        now.addTimeInterval(1500)
+        rhythmStandNext.tick()
+        rhythmStandNext.takeBreak()
+        now.addTimeInterval(92)
+        rhythmStandNext.tick()
+        let rhythmLongBreak = timer(0)
+        rhythmLongBreak.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true)
+        rhythmLongBreak.setEnoughForToday(true)
+        now.addTimeInterval(1500)
+        rhythmLongBreak.tick()
+        rhythmLongBreak.takeBreak()
+        rhythmLongBreak.backToDesk()
+        now.addTimeInterval(1500)
+        rhythmLongBreak.tick()
+        rhythmLongBreak.takeBreak()
+        now.addTimeInterval(240)
+        rhythmLongBreak.tick()
+        let rhythmDone = timer(0)
+        rhythmDone.updateRhythm(enabled: true, sit: 1, stand: 1)
+        rhythmDone.setEnoughForToday(true)
+        now.addTimeInterval(1500)
+        rhythmDone.tick()
+        rhythmDone.takeBreak()
+        now.addTimeInterval(371)
+        rhythmDone.tick(idle: 100)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             let panel = HStack(spacing: 16) {
@@ -298,8 +332,8 @@ final class AppearanceTests: XCTestCase {
             }.environment(\.colorScheme, scheme)
             try render(overtime, "overtime-" + suffix)
             let cards = VStack(spacing: 14) {
-                HStack(spacing: 14) { card(due); card(standing) }
-                HStack(spacing: 14) { card(walk); card(walk, seconds: -71) }
+                HStack(spacing: 14) { card(due); card(rhythmLongBreak) }
+                HStack(spacing: 14) { card(rhythmStandNext); card(rhythmDone, seconds: -71) }
             }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
             try render(cards, "card-" + suffix)
             let compact = VStack(spacing: 12) {
@@ -314,6 +348,21 @@ final class AppearanceTests: XCTestCase {
                 }
             }.environment(\.colorScheme, scheme)
             try render(compact, "compact-" + suffix)
+            let rhythmPreview = VStack(spacing: 16) {
+                HStack(spacing: 16) {
+                    MenuView(engine: rhythmDesk, preferences: preferences)
+                    MenuView(engine: rhythmDesk, preferences: rhythmPage)
+                    MenuView(engine: rhythmStandNext, preferences: preferences)
+                    MenuView(engine: rhythmDone, preferences: preferences)
+                }
+                HStack(spacing: 14) {
+                    card(rhythmStandNext)
+                    card(rhythmDone, seconds: -71)
+                    card(rhythmLongBreak)
+                    card(rhythmStandNext, compact: true)
+                }
+            }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
+            try render(rhythmPreview, "rhythm-" + suffix)
         }
     }
 
@@ -322,11 +371,14 @@ final class AppearanceTests: XCTestCase {
         model.compact = compact
         model.posture = engine.posture
         model.canUndoBreak = engine.canUndoBreak
+        model.isLongBreak = engine.isLongBreak
+        model.pendingPosture = engine.pendingPosture
+        model.skipNextSwitch = engine.skipNextSwitch
         model.thing = engine.oneThing
         model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
         model.until = engine.deadline
         model.total = engine.intervalSeconds
-        return BreakCardView(model: model, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
+        return BreakCardView(model: model, onBreak: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
     }
 
     @MainActor private func render<V: View>(_ view: V, _ name: String) throws {

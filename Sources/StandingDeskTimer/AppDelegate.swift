@@ -369,7 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case .desk:
             addItem("Break") { [weak self] in self?.engine.takeBreak() }
-            addItem(engine.postureAction) { [weak self] in self?.engine.switchPosture() }
+            if !engine.isBreakDue {
+                addItem(engine.postureAction) { [weak self] in self?.engine.switchPosture() }
+            }
             if engine.isBreakDue {
                 let snoozeMenu = NSMenu()
                 for minutes in TimerEngine.snoozeMinutes {

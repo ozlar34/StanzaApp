@@ -32,6 +32,8 @@ struct MenuView: View {
                 ReminderSetup(preferences: preferences, cardVisible: cardVisible)
             case .preview:
                 CornerPreview(enabled: corner) { preferences.page = .timer }
+            case .rhythm:
+                RhythmSetup(engine: engine) { preferences.page = .timer }
             case .timer, .choose, .change:
                 Group {
                     if changing || asking { thingForm } else { timer }
@@ -54,7 +56,7 @@ struct MenuView: View {
             Dial(seconds: 1100, onBreak: false, theme: theme, size: preferences.notice == nil ? 140 : 100, ring: false)
             Spacer(minLength: 0)
             title("Move every 25 minutes")
-            Text("Take a short break, or change between sitting and standing.")
+            Text("Take a short break, and alternate sitting and standing across sessions.")
                 .font(.system(size: 13.5)).foregroundStyle(theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -202,6 +204,10 @@ struct MenuView: View {
     /// More buttons, smaller ring.
     private var ringSize: CGFloat {
         if preferences.notice != nil { return 116 }
+        if !paused && away && engine.canTogglePostureSwitch && !engine.isOvertime {
+            return next != nil ? 116 : 128
+        }
+        if !paused && away && engine.canTogglePostureSwitch && engine.isOvertime { return 154 }
         return !paused && (away || engine.isBreakDue) ? 146 : 176
     }
 
@@ -209,24 +215,44 @@ struct MenuView: View {
         if engine.isOvertime && !paused {
             VStack(spacing: 3) {
                 title(engine.caption)
+                    .foregroundStyle(away && engine.nextPostureChange != nil ? theme.accent : theme.ink)
                 if away {
                     Text(elapsed).font(.system(size: 13)).foregroundStyle(theme.muted).lineLimit(1)
                 }
             }
             .padding(.horizontal, 20)
         } else {
-            Text(clockCaption)
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 24)
+            HStack(spacing: 5) {
+                if !paused && away && engine.isLongBreak {
+                    TomatoMark(size: 13, theme: theme)
+                } else if !paused && !away && engine.rhythmCaption != nil {
+                    engine.posture.icon.smallImage
+                } else if !paused && !away && engine.rhythm.nextBreakIsLong {
+                    TomatoMark(size: 13, theme: theme)
+                }
+                Text(clockCaption)
+                if !paused && !away && engine.rhythmCaption != nil && engine.rhythm.nextBreakIsLong {
+                    TomatoMark(size: 12, theme: theme)
+                }
+            }
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 24)
         }
     }
 
     private var clockCaption: String {
         if paused { return engine.caption }
         if engine.isOvertime { return engine.caption }
-        if away { return TimerEngine.until("On a break", engine.deadline) }
-        return TimerEngine.until(engine.snoozed ? "Reminder" : "Break", engine.deadline, "at")
+        if away { return TimerEngine.until(engine.isLongBreak ? "Long break" : "On a break", engine.deadline) }
+        if let rhythmLabel = engine.rhythmCaption {
+            if let end = engine.deadline {
+                return rhythmLabel + " · " + end.formatted(date: .omitted, time: .shortened)
+            }
+            return rhythmLabel
+        }
+        let label = engine.snoozed ? "Reminder" : (engine.rhythm.nextBreakIsLong ? "Long break" : "Break")
+        return TimerEngine.until(label, engine.deadline, "at")
     }
 
     private var next: String? { thing.current.map { "Next: " + $0 } }
@@ -236,12 +262,27 @@ struct MenuView: View {
     /// The line between the clock and the buttons.
     @ViewBuilder private var detail: some View {
         if away {
-            if let next {
-                Text(next)
-                    .font(.system(size: 13.5))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2).truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
+            if engine.isOvertime, let pending = engine.pendingPosture {
+                let current = pending.opposite
+                Button(engine.skipNextSwitch
+                       ? (pending == .standing ? "Stand up next instead" : "Sit down next instead")
+                       : "Stay \(current.title.lowercased()) instead",
+                       action: engine.toggleSkipNextSwitch)
+                    .buttonStyle(CalmButton(theme: theme, kind: .plain))
+            } else {
+                VStack(spacing: 6) {
+                    if let pending = engine.pendingPosture {
+                        PostureSwitchBanner(target: pending, skipped: engine.skipNextSwitch,
+                                            theme: theme, onToggle: engine.toggleSkipNextSwitch)
+                    }
+                    if let next {
+                        Text(next)
+                            .font(.system(size: 13.5))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(engine.pendingPosture != nil ? 1 : 2).truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         } else if let text = thing.shown {
             label(text, edit: thing.current != nil && atDesk)
@@ -271,14 +312,14 @@ struct MenuView: View {
                     if !away { postureAction.buttonStyle(quiet) }
                 }
             } else if engine.isBreakDue {
-                HStack(spacing: 8) {
-                    breakAction.buttonStyle(main)
-                    if engine.reminderDismissed {
+                if engine.reminderDismissed {
+                    HStack(spacing: 8) {
+                        breakAction.buttonStyle(main)
                         Button("Restart 25", action: engine.restartTimer).buttonStyle(quiet)
                             .help("Start a new 25-minute interval")
-                    } else {
-                        postureAction.buttonStyle(quiet)
                     }
+                } else {
+                    breakAction.buttonStyle(main)
                 }
                 MinuteRow(title: "Snooze for", minutes: TimerEngine.snoozeMinutes, theme: theme) { engine.snooze(minutes: $0) }
             } else if away {
@@ -338,6 +379,7 @@ struct MenuView: View {
                 Button("Mark as not done", action: engine.uncheckThing)
             }
             Divider()
+            Button(rhythmMenuTitle) { preferences.page = .rhythm }
             Toggle("Show your one thing on reminders", isOn: $preferences.thingOnCard)
             Menu("Reminder style") {
                 Picker("Style", selection: corner) {
@@ -405,16 +447,117 @@ struct MenuView: View {
         .help("Pause (⌘P)")
     }
 
+    private var rhythmMenuTitle: String {
+        if engine.rhythm.enabled {
+            return "Sit / stand rhythm (\(engine.rhythm.summary))…"
+        }
+        return engine.rhythm.pomodoroLongBreak ? "Sit / stand rhythm (15′ long breaks)…" : "Sit / stand rhythm…"
+    }
+
     private var postureAction: some View {
         Button(action: engine.switchPosture) {
             HStack(spacing: 6) {
-                if !canSnooze { engine.posture.opposite.icon.panelImage }
+                engine.posture.opposite.icon.panelImage
                 Text(engine.postureAction)
             }
         }
         .accessibilityValue(engine.posture.title)
-        .accessibilityHint(engine.isBreakDue ? "Starts a new 25-minute interval" : "Keeps the current countdown")
-        .help(engine.isBreakDue ? "Starts 25 minutes (⌘2)" : "Currently " + engine.posture.title)
+        .accessibilityHint("Keeps the current countdown")
+        .help("Currently " + engine.posture.title)
+    }
+}
+
+/// Variant C style session count pickers + Pomodoro long break toggle with tomato mark.
+private struct RhythmSetup: View {
+    @ObservedObject var engine: TimerEngine
+    let done: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    private var theme: Theme { .of(scheme) }
+
+    private var enabled: Binding<Bool> {
+        Binding(get: { engine.rhythm.enabled },
+                set: { engine.updateRhythm(enabled: $0) })
+    }
+
+    private var pomodoro: Binding<Bool> {
+        Binding(get: { engine.rhythm.pomodoroLongBreak },
+                set: { engine.updateRhythm(pomodoroLongBreak: $0) })
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 2) {
+                Text("Sit / stand rhythm")
+                    .font(.system(size: 18, weight: .semibold)).tracking(-0.3)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Switch posture after your break.")
+                    .font(.system(size: 12.5)).foregroundStyle(theme.muted)
+            }
+            Spacer(minLength: 8)
+            HStack {
+                Text("Use a rhythm").font(.system(size: 13, weight: .medium))
+                Spacer()
+                Toggle("", isOn: enabled).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(theme.main)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.quiet))
+            Spacer(minLength: 8)
+            VStack(spacing: 10) {
+                sessionPicker(title: "Sitting sessions", icon: .sitting,
+                              selected: engine.rhythm.sitSessions) { engine.updateRhythm(sit: $0) }
+                sessionPicker(title: "Standing sessions", icon: .standing,
+                              selected: engine.rhythm.standSessions) { engine.updateRhythm(stand: $0) }
+            }
+            .opacity(engine.rhythm.enabled ? 1 : 0.42)
+            .disabled(!engine.rhythm.enabled)
+            Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                TomatoMark(size: 16, active: engine.rhythm.pomodoroLongBreak, theme: theme)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Pomodoro long break")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text(engine.rhythm.enabled ? "15′ after each full cycle" : "15′ every 4 sessions")
+                        .font(.system(size: 11)).foregroundStyle(theme.muted)
+                }
+                Spacer(minLength: 4)
+                Toggle("", isOn: pomodoro).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(theme.main)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.quiet))
+            Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                if engine.rhythm.enabled && !engine.rhythm.isDefaultCounts {
+                    Button("Default (3 + 1)") { engine.resetRhythmToDefault() }
+                        .buttonStyle(CalmButton(theme: theme, kind: .quiet, wide: true))
+                }
+                Button("Done", action: done)
+                    .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func sessionPicker(title: String, icon: PostureIcon, selected: Int,
+                               action: @escaping (Int) -> Void) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 5) {
+                icon.smallImage
+                Text(title)
+            }
+            .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.muted)
+            HStack(spacing: 6) {
+                ForEach(Array(PostureRhythm.sessionRange), id: \.self) { count in
+                    let chosen = count == selected
+                    Button { action(count) } label: {
+                        Text("\(count)").monospacedDigit()
+                    }
+                    .buttonStyle(CalmButton(theme: theme, kind: chosen ? .quiet : .outline, wide: true))
+                    .accessibilityLabel("\(title): \(count)")
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 
@@ -507,7 +650,7 @@ private struct CornerPreview: View {
     var body: some View {
         VStack(spacing: 11) {
             Text("Corner card").font(.system(size: 18, weight: .semibold)).tracking(-0.3)
-            BreakCardView(model: sample, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
+            BreakCardView(model: sample, onBreak: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
                 .scaleEffect(0.7).frame(width: 166, height: 222)
                 .allowsHitTesting(false).accessibilityHidden(true)
             Toggle("Use it", isOn: $enabled).toggleStyle(.checkbox).font(.system(size: 13))

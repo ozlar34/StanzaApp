@@ -20,6 +20,11 @@ extension TimerEngine {
         let appRunning: Bool?
         let quietUntil: Date?
         let oneThing: OneThing?
+        let rhythm: PostureRhythm?
+        let sessionCompleted: Bool?
+        let isLongBreak: Bool?
+        let pendingPosture: Posture?
+        let skipNextSwitch: Bool?
 
         // JSON can hold dates far outside the range convertible to whole seconds.
         static func read(from url: URL) throws -> Self {

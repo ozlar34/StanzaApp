@@ -23,8 +23,12 @@ extension TimerEngine {
         min(1, max(0, Double(currentSeconds) / Double(intervalSeconds)))
     }
     var postureAction: String {
-        if isBreakDue { return posture.alternative }
-        return posture == .sitting ? "Stand up" : "Sit down"
+        posture == .sitting ? "Stand up" : "Sit down"
+    }
+    /// Plain-words header for the desk clock when a sit/stand rhythm is active.
+    var rhythmCaption: String? {
+        guard rhythm.enabled, activeMode == .desk else { return nil }
+        return posture == rhythm.currentPosture ? rhythm.currentLabel : posture.title
     }
     var caption: String {
         switch pauseReason {
@@ -33,7 +37,15 @@ extension TimerEngine {
         case .manual, .system: return activeMode == .desk ? "Desk timer paused" : "Break paused"
         case nil: break
         }
-        if state == .away { return isOvertime ? "Break complete" : "Break remaining" }
+        if state == .away {
+            if isOvertime {
+                if let next = nextPostureChange {
+                    return next == .standing ? "Stand up next" : "Sit down next"
+                }
+                return "Break complete"
+            }
+            return isLongBreak ? "Long break remaining" : "Break remaining"
+        }
         if reminderDismissed { return "Reminder dismissed" }
         if isBreakDue { return "Time to move" }
         return snoozed ? "Reminder in" : "Next break in"

@@ -10,14 +10,13 @@ enum TimerState: String, Codable {
     case paused
 }
 
-/// Correcting posture keeps the countdown. Changing posture when due starts a fresh interval.
+/// Changing posture keeps the current countdown.
 enum Posture: String, Codable {
     case sitting
     case standing
 
     var title: String { self == .sitting ? "Sitting" : "Standing" }
     var opposite: Posture { self == .sitting ? .standing : .sitting }
-    var alternative: String { self == .sitting ? "Stand instead" : "Sit instead" }
 }
 
 enum PauseReason: String, Codable { case manual, timed, meeting, system }
@@ -27,6 +26,7 @@ enum PauseReason: String, Codable { case manual, timed, meeting, system }
 final class TimerEngine: ObservableObject {
     static let deskDuration = 1500
     static let awayDuration = 300
+    static let longBreakDuration = 900
     static let snoozeMinutes = [5, 10, 15]
     static let breakMinutes = [2, 5, 15]
     static let awayThreshold = TimeInterval(awayDuration)
@@ -40,6 +40,8 @@ final class TimerEngine: ObservableObject {
         let duration: Int
         let snoozed: Bool
         let posture: Posture
+        let rhythm: PostureRhythm
+        let sessionCompleted: Bool
         let quietUntil: Date?
         let expires: Date
     }
@@ -54,6 +56,11 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var pausedUntil: Date?
     @Published private(set) var snoozed = false
     @Published private(set) var oneThing = OneThing()
+    @Published private(set) var rhythm = PostureRhythm()
+    @Published private(set) var sessionCompleted = false
+    @Published private(set) var isLongBreak = false
+    @Published private(set) var pendingPosture: Posture?
+    @Published private(set) var skipNextSwitch = false
     private(set) var intervalSeconds = deskDuration
     private(set) var deadline: Date?
     private var systemPausedAt: Date?
@@ -89,6 +96,14 @@ final class TimerEngine: ObservableObject {
         guard state == .away, let undoInterval else { return false }
         return now() < undoInterval.expires
     }
+    /// Non-nil during a break when the next desk session switches to a different posture.
+    var nextPostureChange: Posture? {
+        guard activeMode == .away, !skipNextSwitch else { return nil }
+        return pendingPosture
+    }
+    var canTogglePostureSwitch: Bool {
+        activeMode == .away && pendingPosture != nil
+    }
 
     private var deskDeadlineReached: Bool {
         state == .desk && (deadline.map { $0 <= now() } ?? isOvertime)
@@ -108,7 +123,31 @@ final class TimerEngine: ObservableObject {
     func setPosture(_ new: Posture) {
         guard activeMode == .desk, posture != new else { return }
         posture = new
-        if deskDeadlineReached { restartTimer() } else { saveState() }
+        saveState()
+    }
+
+    func updateRhythm(enabled: Bool? = nil, sit: Int? = nil, stand: Int? = nil, pomodoroLongBreak: Bool? = nil) {
+        let wasEnabled = rhythm.enabled
+        rhythm.configure(enabled: enabled, sit: sit, stand: stand,
+                         pomodoroLongBreak: pomodoroLongBreak, currentPosture: posture, at: now())
+        if rhythm.enabled && !wasEnabled && activeMode == .desk {
+            posture = rhythm.currentPosture
+        }
+        saveState()
+    }
+
+    func resetRhythmToDefault() {
+        rhythm.resetToDefault(at: now())
+        if rhythm.enabled && activeMode == .desk {
+            posture = rhythm.currentPosture
+        }
+        saveState()
+    }
+
+    func toggleSkipNextSwitch() {
+        guard canTogglePostureSwitch else { return }
+        skipNextSwitch.toggle()
+        saveState()
     }
 
     func keyPress() {
@@ -121,12 +160,28 @@ final class TimerEngine: ObservableObject {
     func takeBreak() {
         guard state == .desk else { return }
         let date = now()
+        let finished = sessionCompleted || deskDeadlineReached
         let previous = deadline.flatMap { end in
             end > date ? DeskInterval(deadline: end, duration: intervalSeconds, snoozed: snoozed,
-                                      posture: posture, quietUntil: quietUntil,
+                                      posture: posture, rhythm: rhythm, sessionCompleted: sessionCompleted,
+                                      quietUntil: quietUntil,
                                       expires: date.addingTimeInterval(Self.undoSeconds)) : nil
         }
-        begin(.away, seconds: Self.awayDuration)
+        var breakLength = Self.awayDuration
+        var longBreak = false
+        var nextSwitch: Posture?
+        if finished {
+            longBreak = rhythm.recordCompletedSession(at: date)
+            if longBreak { breakLength = Self.longBreakDuration }
+            if rhythm.enabled && rhythm.currentPosture != posture {
+                nextSwitch = rhythm.currentPosture
+            }
+        }
+        isLongBreak = longBreak
+        pendingPosture = nextSwitch
+        skipNextSwitch = false
+        sessionCompleted = false
+        begin(.away, seconds: breakLength, interval: breakLength)
         undoInterval = previous
     }
 
@@ -150,10 +205,14 @@ final class TimerEngine: ObservableObject {
         let remaining = Int(previous.deadline.timeIntervalSince(now()).rounded(.up))
         activeMode = .desk
         breakHidden = false
-        resetClock(remaining)
+        isLongBreak = false
+        pendingPosture = nil
+        skipNextSwitch = false
+        resetClock(remaining, interval: previous.duration)
         deadline = previous.deadline
-        intervalSeconds = previous.duration
         posture = previous.posture
+        rhythm = previous.rhythm
+        sessionCompleted = previous.sessionCompleted
         snoozed = previous.snoozed
         quietUntil = previous.quietUntil
         reconcilePause()
@@ -168,21 +227,32 @@ final class TimerEngine: ObservableObject {
 
     func backToDesk() {
         guard state == .away else { return }
+        if let target = pendingPosture {
+            if skipNextSwitch {
+                rhythm.stepBack()
+            } else {
+                posture = target
+            }
+        }
+        isLongBreak = false
+        pendingPosture = nil
+        skipNextSwitch = false
+        sessionCompleted = false
         begin(.desk, seconds: Self.deskDuration)
     }
 
-    private func begin(_ mode: TimerState, seconds: Int, hidden: Bool = false) {
+    private func begin(_ mode: TimerState, seconds: Int, interval: Int? = nil, hidden: Bool = false) {
         activeMode = mode
         breakHidden = hidden
-        resetClock(seconds)
+        resetClock(seconds, interval: interval)
         reconcilePause()
         saveState()
     }
 
-    private func resetClock(_ seconds: Int) {
+    private func resetClock(_ seconds: Int, interval: Int? = nil) {
         undoInterval = nil
         currentSeconds = seconds
-        intervalSeconds = activeMode == .away ? Self.awayDuration : seconds
+        intervalSeconds = interval ?? (activeMode == .away ? Self.awayDuration : seconds)
         deadline = isRunning ? now().addingTimeInterval(Double(seconds)) : nil
         idleSince = now()
         snoozed = false
@@ -201,14 +271,15 @@ final class TimerEngine: ObservableObject {
 
     func restartTimer() {
         let seconds = activeMode == .away ? intervalSeconds : Self.deskDuration
-        resetClock(seconds)
-        intervalSeconds = seconds
+        if activeMode == .desk { sessionCompleted = false }
+        resetClock(seconds, interval: seconds)
         if isRunning { deadline = now().addingTimeInterval(Double(seconds)) }
         saveState()
     }
 
     func snooze(minutes: Int = 5) {
         guard isBreakDue, Self.snoozeMinutes.contains(minutes) else { return }
+        sessionCompleted = true
         resetClock(minutes * 60)
         snoozed = true
         saveState()
@@ -282,6 +353,11 @@ final class TimerEngine: ObservableObject {
         guard let since = systemPausedAt else { return }
         systemPausedAt = nil
         if pauseReason == .system && date.timeIntervalSince(since) >= Self.awayThreshold {
+            if sessionCompleted || currentSeconds <= 0 {
+                rhythm.recordCompletedSession(at: date)
+                if rhythm.enabled { posture = rhythm.currentPosture }
+            }
+            sessionCompleted = false
             resetClock(Self.deskDuration)
         } else if activeMode == .away && isRunning {
             // A break can finish in sleep. Don't replay its chime on the next tick.
@@ -320,6 +396,12 @@ final class TimerEngine: ObservableObject {
     func tick(idle: TimeInterval = 0, displayHeld: Bool = false, locked: Bool = false) {
         let date = now()
         updateThing { $0.startDay(at: date) }
+        if rhythm.startDay(at: date) {
+            if rhythm.enabled && activeMode == .desk { posture = .sitting }
+            pendingPosture = nil
+            skipNextSwitch = false
+            saveState()
+        }
         if expireTimedPause(at: date) { saveState() }
         guard isRunning, let deadline else { return }
         let before = currentSeconds
@@ -334,12 +416,24 @@ final class TimerEngine: ObservableObject {
             }
             return
         }
+        if remaining <= 0 && !sessionCompleted { sessionCompleted = true }
         // Once presented, the reminder needs an explicit response, even during quiet reading.
         guard !locked, !reminderVisible else { return }
         if displayHeld { idleSince = date }
         let absent = min(idle, date.timeIntervalSince(idleSince))
         if absent >= Self.awayThreshold {
-            begin(.away, seconds: Self.awayDuration - Int(absent), hidden: true)
+            var nextSwitch: Posture?
+            if sessionCompleted {
+                rhythm.recordCompletedSession(at: date)
+                if rhythm.enabled && rhythm.currentPosture != posture {
+                    nextSwitch = rhythm.currentPosture
+                }
+            }
+            isLongBreak = false
+            pendingPosture = nextSwitch
+            skipNextSwitch = false
+            sessionCompleted = false
+            begin(.away, seconds: Self.awayDuration - Int(absent), interval: Self.awayDuration, hidden: true)
             return
         }
         guard remaining <= 0,
@@ -364,7 +458,9 @@ final class TimerEngine: ObservableObject {
             systemPausedAt: systemPausedAt, posture: posture, intervalSeconds: intervalSeconds,
             pauseReason: pauseReason, pausedUntil: pausedUntil, deadline: deadline,
             nextReminder: nextReminder ?? -1, breakHidden: breakHidden, snoozed: snoozed,
-            appRunning: appRunning, quietUntil: quietUntil, oneThing: oneThing)
+            appRunning: appRunning, quietUntil: quietUntil, oneThing: oneThing,
+            rhythm: rhythm, sessionCompleted: sessionCompleted, isLongBreak: isLongBreak,
+            pendingPosture: pendingPosture, skipNextSwitch: skipNextSwitch)
         do {
             try snapshot.write(to: stateFileURL)
         } catch {
@@ -394,18 +490,28 @@ final class TimerEngine: ObservableObject {
     private func resetToDesk() {
         activeMode = .desk
         breakHidden = false
+        isLongBreak = false
+        pendingPosture = nil
+        skipNextSwitch = false
+        sessionCompleted = false
         resetClock(Self.deskDuration)
     }
 
     private func restore(_ saved: PersistedState, at date: Date) {
         oneThing = saved.oneThing ?? OneThing()
         oneThing.startDay(at: date)
-        posture = saved.posture ?? .sitting
+        rhythm = saved.rhythm ?? PostureRhythm()
+        let newDay = rhythm.startDay(at: date)
+        posture = (newDay && rhythm.enabled) ? .sitting : (saved.posture ?? .sitting)
         activeMode = saved.state == .away ? .away : .desk
         currentSeconds = saved.currentSeconds
         intervalSeconds = saved.intervalSeconds ?? (activeMode == .away ? Self.awayDuration : Self.deskDuration)
         snoozed = saved.snoozed ?? false
         breakHidden = saved.breakHidden ?? false
+        isLongBreak = saved.isLongBreak ?? false
+        pendingPosture = newDay ? nil : saved.pendingPosture
+        skipNextSwitch = newDay ? false : (saved.skipNextSwitch ?? false)
+        sessionCompleted = saved.sessionCompleted ?? false
         quietUntil = saved.quietUntil
         idleSince = date
         nextReminder = saved.reminderThreshold
@@ -433,6 +539,16 @@ final class TimerEngine: ObservableObject {
             break
         }
         guard date.timeIntervalSince(absentSince) < Self.awayThreshold else {
+            if !newDay {
+                if activeMode == .away {
+                    if let target = pendingPosture {
+                        if skipNextSwitch { rhythm.stepBack() } else { posture = target }
+                    }
+                } else if sessionCompleted || currentSeconds <= 0 {
+                    rhythm.recordCompletedSession(at: date)
+                    if rhythm.enabled { posture = rhythm.currentPosture }
+                }
+            }
             resetToDesk()
             return
         }
