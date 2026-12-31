@@ -713,7 +713,7 @@ final class TimerTests: XCTestCase {
             return PanelCommand.handle(event, engine: engine, preferences: preferences) { closed = true }
         }
         advance(1501)
-        preferences.page = .snooze
+        preferences.page = .choose
         XCTAssertTrue(try press("\u{1B}", flags: []))
         XCTAssertEqual(preferences.page, .timer)
         XCTAssertFalse(closed)
@@ -724,7 +724,6 @@ final class TimerTests: XCTestCase {
         XCTAssertTrue(try press("\u{1B}", flags: []))
         XCTAssertFalse(try press("5", flags: []))
         XCTAssertFalse(try press("5", flags: [.command, .shift]))
-        preferences.page = .snooze
         XCTAssertTrue(try press("5"))
         XCTAssertEqual(preferences.page, .timer)
         XCTAssertEqual(engine.currentSeconds, 300)

@@ -24,6 +24,12 @@ extension TimerEngine {
         return snoozed ? "Reminder in" : "Next break in"
     }
 
+    /// "Break at 14:46", or only the words when no end is known.
+    static func until(_ words: String, _ end: Date?, _ joint: String = "until") -> String {
+        guard let end else { return words }
+        return words + " " + joint + " " + end.formatted(date: .omitted, time: .shortened)
+    }
+
     /// Cards use elapsed words after zero. The menu bar adds its own sign.
     static func clock(_ seconds: Int) -> String {
         let t = seconds.magnitude

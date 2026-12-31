@@ -3,16 +3,7 @@ import SwiftUI
 @testable import StandingDeskTimer
 
 final class AppearanceTests: XCTestCase {
-    func testSnoozeChoicesResetWhenCardReturns() {
-        let model = CardModel()
-        model.show(.reminder, seconds: 0)
-        XCTAssertFalse(model.pickingSnooze)
-        model.pickingSnooze = true
-        model.show(.reminder, seconds: -30)
-        XCTAssertFalse(model.pickingSnooze)
-    }
-
-    /// Click Snooze, then a duration, in the real card at both sizes.
+    /// One click on a snooze time in the real card at both sizes.
     @MainActor func testSnoozeClicks() async throws {
         _ = NSApplication.shared
         for compact in [false, true] {
@@ -42,17 +33,10 @@ final class AppearanceTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 300_000_000)
             }
             try await Task.sleep(nanoseconds: 200_000_000)
-            try await click(240)
-            XCTAssertTrue(model.pickingSnooze)
-            // Cancel is where Snooze was. Then the hidden Break button must not react.
-            try await click(240)
-            XCTAssertFalse(model.pickingSnooze)
-            try await click(240)
-            try await click(90)
-            XCTAssertEqual(minutes, [10])
+            for x in Self.snoozeCenters(compact: compact) { try await click(x) }
+            XCTAssertEqual(minutes, [5, 10, 15])
             try await click(20)
-            XCTAssertEqual(minutes, [10, 5])
-            XCTAssertEqual(breaks, 0)
+            XCTAssertEqual(breaks, 1)
         }
     }
 
@@ -67,14 +51,12 @@ final class AppearanceTests: XCTestCase {
             return (max(x, y) + 0.05) / (min(x, y) + 0.05)
         }
         for scheme in [ColorScheme.light, .dark] {
-            for glow in [false, true] {
-                let theme = Theme.of(scheme, glow: glow)
-                for ground in theme.ground {
-                    for words in [theme.ink, theme.muted] { XCTAssertGreaterThanOrEqual(try contrast(words, ground), 4.5) }
-                    XCTAssertGreaterThanOrEqual(try contrast(theme.ring, ground), 3)
-                }
+            for alert in [false, true] {
+                let theme = Theme.of(scheme, alert: alert)
+                for words in [theme.ink, theme.muted] { XCTAssertGreaterThanOrEqual(try contrast(words, theme.ground), 4.5) }
+                XCTAssertGreaterThanOrEqual(try contrast(theme.ring, theme.ground), 3)
                 XCTAssertGreaterThanOrEqual(try contrast(theme.mainText, theme.main), 4.5)
-                if !glow { XCTAssertGreaterThanOrEqual(try contrast(theme.quietText, theme.quiet), 4.5) }
+                XCTAssertGreaterThanOrEqual(try contrast(theme.quietText, theme.quiet), 4.5)
             }
         }
     }
@@ -129,8 +111,6 @@ final class AppearanceTests: XCTestCase {
         welcomeNotice.notice = .message("⌃⇧⌘S unavailable. Shortcut disabled.")
         let dismissed = timer(1570)
         dismissed.dismiss()
-        let choosing = Preferences()
-        choosing.page = .snooze
         let preview = Preferences()
         preview.page = .preview
         let login = Preferences()
@@ -228,7 +208,7 @@ final class AppearanceTests: XCTestCase {
             }.environment(\.colorScheme, scheme)
             try render(extra, "extra-" + suffix)
             let recovery = HStack(spacing: 16) {
-                MenuView(engine: due, preferences: choosing)
+                MenuView(engine: due, preferences: preferences)
                 MenuView(engine: dismissed, preferences: preferences)
                 MenuView(engine: early, preferences: preferences)
             }.environment(\.colorScheme, scheme)
@@ -256,20 +236,14 @@ final class AppearanceTests: XCTestCase {
             }.environment(\.colorScheme, scheme)
             try render(overtime, "overtime-" + suffix)
             let cards = VStack(spacing: 14) {
-                HStack(spacing: 14) { card(due); card(standing, pickingSnooze: true) }
+                HStack(spacing: 14) { card(due); card(standing) }
                 HStack(spacing: 14) { card(walk); card(walk, seconds: -71) }
             }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
             try render(cards, "card-" + suffix)
-            let reminders = HStack(spacing: 14) {
-                card(standing)
-                card(due, pickingSnooze: true)
-            }.environment(\.colorScheme, scheme)
-            try render(reminders, "reminders-" + suffix)
             let compact = VStack(spacing: 12) {
                 HStack(spacing: 12) {
                     card(due, compact: true)
                     card(standing, compact: true)
-                    card(due, compact: true, pickingSnooze: true)
                 }
                 HStack(spacing: 12) {
                     card(walk, compact: true)
@@ -281,15 +255,17 @@ final class AppearanceTests: XCTestCase {
         }
     }
 
-    private func card(_ engine: TimerEngine, seconds: Int? = nil, compact: Bool = false,
-                      pickingSnooze: Bool = false) -> some View {
+    /// From the left edge of the first button.
+    private static func snoozeCenters(compact: Bool) -> [CGFloat] { compact ? [203, 234, 270] : [232, 270, 325] }
+
+    private func card(_ engine: TimerEngine, seconds: Int? = nil, compact: Bool = false) -> some View {
         let model = CardModel()
         model.compact = compact
         model.posture = engine.posture
         model.canUndoBreak = engine.canUndoBreak
         model.thing = engine.oneThing
         model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
-        model.pickingSnooze = pickingSnooze
+        model.until = engine.deadline
         return BreakCardView(model: model, onBreak: {}, onPosture: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
     }
 

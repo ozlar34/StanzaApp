@@ -20,7 +20,7 @@ struct ThingLabel: View {
                     if checked {
                         Circle().fill(theme.accent)
                         Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(theme.ground[0])
+                            .foregroundStyle(theme.ground)
                     } else {
                         Circle().strokeBorder(theme.ring, lineWidth: 1.5)
                     }

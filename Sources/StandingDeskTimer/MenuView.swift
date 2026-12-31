@@ -9,19 +9,13 @@ struct MenuView: View {
     static let size = NSSize(width: 400, height: 196)
     static let cornerRadius: CGFloat = 18
     @State private var renamed = ""
-    /// Violet when the panel asks you to move, like the reminder itself.
-    private var glow: Bool {
-        switch preferences.page {
-        case .timer, .snooze: return canSnooze
-        default: return false
-        }
-    }
-    private var theme: Theme { .of(scheme, glow: glow) }
+    /// Red when the panel asks you to move, like the reminder itself.
+    private var alert: Bool { preferences.page == .timer && canSnooze }
+    private var theme: Theme { .of(scheme, alert: alert) }
     private var away: Bool { engine.activeMode == .away }
     private var paused: Bool { !engine.isRunning }
 
     private var canSnooze: Bool { engine.isBreakDue && !engine.reminderDismissed }
-    private var pickingSnooze: Bool { preferences.page == .snooze && canSnooze }
     private var cardVisible: Bool { CardModel.visibleKind(for: engine) != nil }
     private var corner: Binding<Bool> {
         Binding(get: { preferences.corner },
@@ -38,7 +32,7 @@ struct MenuView: View {
                 ReminderSetup(preferences: preferences, cardVisible: cardVisible)
             case .preview:
                 CornerPreview(enabled: corner) { preferences.page = .timer }
-            case .timer, .snooze, .choose, .change:
+            case .timer, .choose, .change:
                 Group {
                     if changing || asking { thingForm } else { timer }
                 }
@@ -47,13 +41,25 @@ struct MenuView: View {
             }
         }
         .padding(22)
+        .overlay(alignment: .topTrailing) {
+            if showsDial {
+                Dial(seconds: engine.currentSeconds, onBreak: away, theme: theme, paused: paused)
+                    .padding(.top, 16).padding(.trailing, 36)
+            }
+        }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .foregroundStyle(theme.ink).background(theme.fill)
+        .foregroundStyle(theme.ink).background(theme.ground)
         .overlay(shape.strokeBorder(theme.line, lineWidth: 1).allowsHitTesting(false))
-        .onChange(of: canSnooze) { available in
-            if !available && preferences.page == .snooze { preferences.page = .timer }
+    }
+
+    /// The forms and a notice need the whole width.
+    private var showsDial: Bool {
+        switch preferences.page {
+        case .timer, .choose, .change: return !changing && !asking && preferences.notice == nil
+        case .preview, .welcome, .setup: return false
         }
     }
+    private var dialRoom: CGFloat { showsDial ? 140 : 28 }
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -214,24 +220,27 @@ struct MenuView: View {
         if engine.isOvertime {
             VStack(alignment: .leading, spacing: 4) {
                 title(engine.caption)
-                Text(pickingSnooze ? "Remind me in"
-                     : engine.reminderDismissed ? "No more prompts this interval."
+                Text(engine.reminderDismissed ? "No more prompts this interval."
                      : away && !paused ? next ?? elapsed : elapsed)
                     .font(.system(size: 13.5)).foregroundStyle(theme.muted).lineLimit(1)
             }
-            .padding(.trailing, 28)
+            .padding(.trailing, dialRoom)
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 0) {
-                    Text(away && !paused ? "On a break" : engine.caption).accessibilityAddTraits(.isHeader)
-                    if away, let next { Text("  ·  " + next).lineLimit(1) }
-                }
-                .font(.system(size: 13.5)).foregroundStyle(theme.muted)
-                .padding(.trailing, 28)
+                Text(clockCaption)
+                    .font(.system(size: 13.5)).foregroundStyle(theme.muted).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.trailing, dialRoom)
                 ClockText(seconds: engine.currentSeconds, size: preferences.notice == nil ? 44 : 34, suffix: paused ? " remaining" : "")
                     .foregroundStyle(paused ? theme.muted : theme.ink)
             }
         }
+    }
+
+    private var clockCaption: String {
+        if paused { return engine.caption }
+        if away { return TimerEngine.until("On a break", engine.deadline) }
+        return TimerEngine.until(engine.snoozed ? "Reminder" : "Break", engine.deadline, "at")
     }
 
     private var next: String? { thing.current.map { "Next: " + $0 } }
@@ -243,9 +252,11 @@ struct MenuView: View {
     /// The line between the clock and the buttons.
     @ViewBuilder private var detail: some View {
         if away {
-            if !engine.isOvertime { TimeLine(remaining: engine.remainingFraction, theme: theme) }
+            if !engine.isOvertime, let next {
+                Text(next).font(.system(size: 14)).lineLimit(1).padding(.trailing, dialRoom)
+            }
         } else if let text = thing.shown {
-            label(text, edit: thing.current != nil && atDesk)
+            label(text, edit: thing.current != nil && atDesk).padding(.trailing, dialRoom)
         } else if atDesk {
             Button { engine.setEnoughForToday(false) } label: {
                 HStack(spacing: 9) {
@@ -265,12 +276,10 @@ struct MenuView: View {
                 resumeAction.buttonStyle(CalmButton(theme: theme, kind: .main))
                 if !away { postureAction.buttonStyle(CalmButton(theme: theme)) }
             } else if canSnooze {
-                ReminderActions(open: Binding(get: { pickingSnooze }, set: { preferences.page = $0 ? .snooze : .timer }),
-                                theme: theme, onSnooze: { engine.snooze(minutes: $0) }) {
+                ReminderActions(theme: theme, onSnooze: { engine.snooze(minutes: $0) }) {
                     breakAction.buttonStyle(CalmButton(theme: theme, kind: .main))
                     postureAction.buttonStyle(CalmButton(theme: theme))
                 }
-                .animation(.easeInOut(duration: 0.12), value: pickingSnooze)
             } else if engine.reminderDismissed {
                 breakAction.buttonStyle(CalmButton(theme: theme, kind: .main))
                 Button("Remind in 5 min") { engine.snooze() }

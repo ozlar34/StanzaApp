@@ -8,7 +8,7 @@ enum SoundChoice: String, CaseIterable {
 }
 
 final class Preferences: ObservableObject {
-    enum PanelPage { case timer, snooze, choose, change, preview, welcome, setup }
+    enum PanelPage { case timer, choose, change, preview, welcome, setup }
     enum Notice: Equatable {
         case login, message(String)
     }

@@ -13,13 +13,13 @@ struct PanelCommand: Identifiable {
             if !event.isARepeat {
                 switch preferences.page {
                 case .setup: preferences.page = .welcome
-                case .snooze, .choose, .change, .preview: preferences.page = .timer
+                case .choose, .change, .preview: preferences.page = .timer
                 case .welcome, .timer: close()
                 }
             }
             return true
         }
-        guard preferences.page == .timer || preferences.page == .snooze,
+        guard preferences.page == .timer,
               event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
               let key = event.charactersIgnoringModifiers?.lowercased(),
               let command = available(for: engine).first(where: { $0.key == key }) else { return false }
