@@ -89,7 +89,7 @@ Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/s
 
 The colours, letters and shapes come from Eave: white and grey while you work, a violet card only when it is time to move. They live in `Theme.swift` and `CalmControls.swift`. Nothing moves except the clock and short fades. Keep it that way: no video, no blur behind buttons, no window over the whole screen.
 
-Stanza checks the system (Teams call, lock, display) every five seconds, and once more right before a reminder. macOS also reports lock, sleep and wake itself. In a sample of 31 December 2026, asking Core Audio about every process took 95% of the timer work, so Stanza asks only while Teams is open. It remembers whether Teams is open until macOS reports that an app started or ended.
+Stanza checks the system (Teams call, lock, display) every five seconds, and once more right before a reminder. macOS also reports lock, sleep and wake itself. In a sample of 31 December 2026, asking Core Audio about every process took 95% of the timer work and kept the sound service of macOS busy, so Stanza asks only while Teams is open. It remembers whether Teams is open until macOS reports that an app started or ended. Most of what is left is macOS drawing the seconds in the menu bar.
 
 ## Development
 
