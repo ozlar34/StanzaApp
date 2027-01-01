@@ -227,8 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
     }
 
-    /// Apps keeping the display awake can indicate passive viewing.
-    /// This is independent of Teams call detection.
+    /// Apps keeping the display awake can indicate passive viewing. Call detection does not use this.
     private static func displaySleepPrevented() -> Bool {
         var status: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess,

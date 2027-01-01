@@ -36,21 +36,24 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.posture, .sitting)
     }
 
+    /// What the ring of the panel shows.
+    private var fraction: Double { min(1, max(0, Double(engine.currentSeconds) / Double(engine.intervalSeconds))) }
+
     func testCountdownRingUsesCurrentInterval() {
-        XCTAssertEqual(engine.remainingFraction, 1)
+        XCTAssertEqual(fraction, 1)
         advance(375)
         engine.setPosture(.standing)
-        XCTAssertEqual(engine.remainingFraction, 0.75)
+        XCTAssertEqual(fraction, 0.75)
         advance(1126)
-        XCTAssertEqual(engine.remainingFraction, 0)
+        XCTAssertEqual(fraction, 0)
         engine.snooze(minutes: 10)
         advance(300)
-        XCTAssertEqual(engine.remainingFraction, 0.5)
+        XCTAssertEqual(fraction, 0.5)
         engine.takeBreak()
         advance(3)
-        XCTAssertEqual(engine.remainingFraction, 0.99, accuracy: 0.0001)
+        XCTAssertEqual(fraction, 0.99, accuracy: 0.0001)
         engine.undoBreak()
-        XCTAssertEqual(engine.remainingFraction, 297.0 / 600)
+        XCTAssertEqual(fraction, 297.0 / 600)
     }
 
     func testSnoozeFromNow() {
@@ -520,7 +523,6 @@ final class TimerTests: XCTestCase {
         let watcher = CallHardwareWatcher()
         watcher.start()
         _ = CallMonitor.hasTwoWayAudio()
-        _ = CallMonitor.hasActiveCamera()
         watcher.stop()
     }
 
@@ -691,17 +693,17 @@ final class TimerTests: XCTestCase {
 
     func testOvertimeSignAndSpokenState() {
         advance(1380)
-        XCTAssertEqual(engine.menuBarTime, "02:00")
+        XCTAssertEqual(engine.menuBarTime(showSeconds: true), "02:00")
         advance(240)
-        XCTAssertEqual(engine.menuBarTime, "+02:00")
+        XCTAssertEqual(engine.menuBarTime(showSeconds: true), "+02:00")
         XCTAssertTrue(engine.statusDescription.contains("overdue"))
         advance(3479)
-        XCTAssertEqual(engine.menuBarTime, "+59:59")
+        XCTAssertEqual(engine.menuBarTime(showSeconds: true), "+59:59")
         advance(1)
-        XCTAssertEqual(engine.menuBarTime, "+1:00:00")
+        XCTAssertEqual(engine.menuBarTime(showSeconds: true), "+1:00:00")
         engine.takeBreak()
         advance(360, idle: 80)
-        XCTAssertEqual(engine.menuBarTime, "+01:00")
+        XCTAssertEqual(engine.menuBarTime(showSeconds: true), "+01:00")
         XCTAssertTrue(engine.statusDescription.contains("elapsed"))
     }
 
@@ -953,7 +955,7 @@ final class TimerTests: XCTestCase {
         advance(30)
         engine.setBreak(minutes: 15)
         XCTAssertEqual(engine.currentSeconds, 870)
-        XCTAssertEqual(engine.remainingFraction, 870.0 / 900)
+        XCTAssertEqual(fraction, 870.0 / 900)
         engine.setBreak(minutes: 2)
         XCTAssertEqual(engine.currentSeconds, 90)
         engine.setBreak(minutes: 7)

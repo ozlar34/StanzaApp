@@ -13,6 +13,9 @@ final class BreakAlertController {
     private(set) var screens: [BreakPanel] = []
     private var coveredFrames: [NSRect] = []
     let model = CardModel()
+    /// What the covered screens show. It follows the timer only during a break, so a break
+    /// that fades out keeps its last picture.
+    let screen = CardModel()
     private var watchers: [AnyCancellable] = []
     private var shown: CardModel.Kind?
     private var openings = 0
@@ -47,7 +50,8 @@ final class BreakAlertController {
 
     private func sync() {
         guard let kind = CardModel.visibleKind(for: engine) else { return close() }
-        update(kind)
+        update(model, kind)
+        if kind == .onBreak { update(screen, kind) }
         if shown == nil { model.compact = preferences.corner }
         guard shown != kind else { return fitCard() }
         let first = shown == nil
@@ -62,7 +66,7 @@ final class BreakAlertController {
         }
     }
 
-    private func update(_ kind: CardModel.Kind) {
+    private func update(_ model: CardModel, _ kind: CardModel.Kind) {
         func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<CardModel, Value>, _ value: Value) {
             if model[keyPath: path] != value { model[keyPath: path] = value }
         }
@@ -146,8 +150,8 @@ final class BreakAlertController {
             panel.onKey = { [weak self] in self?.key($0) ?? false }
             panel.onKeyboardLost = { [weak self] in self?.hold.end(.escape) }
             let host: NSView = screen == first || others == .same
-                ? FirstClickHostingView(rootView: BreakScreen(model: model, hold: hold, size: screen.frame.size, actions: actions))
-                : FirstClickHostingView(rootView: QuietScreen(model: model, look: others, size: screen.frame.size))
+                ? FirstClickHostingView(rootView: BreakScreen(model: self.screen, hold: hold, size: screen.frame.size, actions: actions))
+                : FirstClickHostingView(rootView: QuietScreen(model: self.screen, look: others, size: screen.frame.size))
             host.frame = NSRect(origin: .zero, size: screen.frame.size)
             host.wantsLayer = true
             host.layer?.allowsGroupOpacity = true
@@ -336,6 +340,10 @@ final class CardModel: ObservableObject {
     var nextPostureChange: Posture? {
         kind == .onBreak && !skipNextSwitch ? pendingPosture : nil
     }
+    var complete: Bool { seconds <= 0 }
+    /// What a finished break says.
+    var completeTitle: String { nextPostureChange?.next ?? "Break complete" }
+    var tone: Dusk.Tone { complete ? .over : isLongBreak ? .long : .rest }
 
     static func visibleKind(for engine: TimerEngine) -> Kind? {
         switch engine.state {

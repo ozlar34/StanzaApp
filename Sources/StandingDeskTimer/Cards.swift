@@ -62,6 +62,13 @@ struct CardView: View {
         .padding(.horizontal, side).padding(.top, side).padding(.bottom, side - 1)
     }
 
+    /// The blue tile in the place of the badge: a figure, a tomato or a check.
+    private func figure<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().foregroundStyle(theme.figure).frame(width: tile, height: tile)
+            .background(RoundedRectangle(cornerRadius: tile * 0.27, style: .continuous).fill(theme.figure.opacity(0.14)))
+            .accessibilityHidden(true)
+    }
+
     private func time(_ seconds: Int) -> some View {
         Text(TimerEngine.short(seconds)).font(.system(size: compact ? 17.5 : 20, weight: .semibold)).monospacedDigit()
             .fixedSize().accessibilityLabel(TimerEngine.spokenTime(seconds))
@@ -133,15 +140,14 @@ struct CardView: View {
     private var position: some View {
         let target = model.posture
         return Group {
-            head(target == .standing ? "Now stand up" : "Now sit down", TimerEngine.until("Until your break", model.until, "at")) {
-                target.icon.image(side: tile * 0.55).foregroundStyle(theme.figure).frame(width: tile, height: tile)
-                    .background(RoundedRectangle(cornerRadius: tile * 0.27, style: .continuous).fill(theme.figure.opacity(0.14)))
+            head("Now " + target.move.lowercased(), TimerEngine.until("Until your break", model.until, "at")) {
+                figure { target.icon.image(side: tile * 0.55) }
             }
             seam()
             tray {
                 HStack(spacing: 8) {
                     button("Done", main: true, action: actions.closePosture)
-                    button("Stay \(target.opposite.title.lowercased())", action: actions.keepPosture)
+                    button(target.stay, action: actions.keepPosture)
                         .help("Change after the next break instead")
                 }
             }
@@ -150,18 +156,16 @@ struct CardView: View {
 
     /// Small, so it never has the long cue beside the time.
     private var rest: some View {
-        let complete = model.seconds <= 0
+        let complete = model.complete
         let ring = theme.ring(onBreak: true, strong: contrast == .increased)
         return Group {
-            head(complete ? model.nextPostureChange.map { $0 == .standing ? "Stand up next" : "Sit down next" } ?? "Break complete" : model.cue.title,
+            head(complete ? model.completeTitle : model.cue.title,
                  complete ? "Type or move the mouse to start" : model.isLongBreak ? "Long break" : TimerEngine.until("Break", model.until)) {
-                Group {
+                figure {
                     if complete { Image(systemName: "checkmark").font(.system(size: tile * 0.42, weight: .bold)) }
+                    else if model.isLongBreak { TomatoMark(size: tile * 0.6) }
                     else { PostureIcon.away.image(side: tile * 0.55) }
                 }
-                .foregroundStyle(theme.figure).frame(width: tile, height: tile)
-                .background(RoundedRectangle(cornerRadius: tile * 0.27, style: .continuous).fill(theme.figure.opacity(0.14)))
-                .accessibilityHidden(true)
             } trailing: {
                 if !complete { time(model.seconds) }
             }

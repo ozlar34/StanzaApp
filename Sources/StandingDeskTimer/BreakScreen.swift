@@ -8,28 +8,23 @@ struct BreakScreen: View {
     let size: CGSize
     let actions: CardActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var upright: Bool { size.height > size.width }
     /// One part in a hundred of the height, less when the screen is narrow. Everything is a multiple of it.
     private var unit: CGFloat { upright ? min(size.height * 0.0084, size.width * 0.0152) : min(size.height * 0.01, size.width * 0.0052) }
     /// The buttons are drawn for 5 pt units. They never get smaller than on a card.
     private var foot: CGFloat { max(1, unit / 5) }
-    private var complete: Bool { model.seconds <= 0 }
-    private var tone: Dusk.Tone { complete ? .over : model.isLongBreak ? .long : .rest }
-    private var accent: Color { Dusk(tone: tone).accent }
-
-    private var title: String {
-        guard complete else { return model.cue.title }
-        switch model.nextPostureChange {
-        case .standing: return "Stand up next"
-        case .sitting: return "Sit down next"
-        case nil: return "Break complete"
-        }
-    }
+    private var complete: Bool { model.complete }
+    private var accent: Color { Dusk(tone: model.tone).accent }
+    private var strong: Bool { contrast == .increased }
+    /// The edge of the dock and of the capsules.
+    private var edge: Color { .white.opacity(strong ? 0.6 : 0.11) }
+    private var fade: Double { reduceMotion ? 0.15 : 0.6 }
 
     var body: some View {
         ZStack {
-            Dusk(tone: tone).animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.6), value: tone)
+            Dusk(tone: model.tone).animation(.easeInOut(duration: fade), value: model.tone)
             VStack(spacing: 0) {
                 clock.padding(.top, 5.2 * unit)
                 Spacer(minLength: unit)
@@ -49,7 +44,7 @@ struct BreakScreen: View {
             Image(systemName: "clock").font(.system(size: 2.6 * unit, weight: .medium))
             Text(model.wallClock).font(.system(size: 3 * unit, weight: .medium)).monospacedDigit()
         }
-        .opacity(0.62)
+        .opacity(strong ? 1 : 0.62)
         .accessibilityElement(children: .combine)
     }
 
@@ -72,11 +67,11 @@ struct BreakScreen: View {
             Meridian(part: Double(model.seconds) / Double(max(1, model.total)), minutes: model.total / 60, accent: accent, unit: unit)
                 .frame(width: min(size.width * (upright ? 0.78 : 0.74), 90 * unit))
                 .padding(.top, 4.4 * unit).padding(.bottom, 6 * unit)
-            words(title, model.cue.line, title: 7, line: 3.6)
+            words(model.cue.title, model.cue.line, title: 7, line: 3.6)
             if let pending = model.pendingPosture {
                 NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: foot, accent: accent, onToggle: actions.toggleSkip)
                     .padding(.leading, 2.4 * unit).padding(.trailing, 1.2 * unit).padding(.vertical, unit)
-                    .background(Capsule().fill(.white.opacity(0.06))).overlay(Capsule().strokeBorder(.white.opacity(0.11)))
+                    .background(Capsule().fill(.white.opacity(0.06))).overlay(Capsule().strokeBorder(edge))
                     .padding(.top, 4.8 * unit)
             }
         }
@@ -96,7 +91,7 @@ struct BreakScreen: View {
             Meridian(part: 1, minutes: 0, accent: accent, unit: unit)
                 .frame(width: min(size.width * 0.74, 90 * unit))
                 .padding(.top, 4.6 * unit).padding(.bottom, 4.8 * unit)
-            words(title, "Type or move the mouse to start", title: 11.2, line: 3.8)
+            words(model.completeTitle, "Type or move the mouse to start", title: 11.2, line: 3.8)
         }
     }
 
@@ -106,18 +101,19 @@ struct BreakScreen: View {
             VStack(spacing: 1.8 * unit) {
                 Text(title).font(.system(size: large * unit, weight: .medium)).tracking(-0.024 * large * unit)
                     .accessibilityAddTraits(.isHeader)
-                Text(line).font(.system(size: small * unit)).foregroundStyle(Color(hex: 0xD6E0EE).opacity(0.84))
+                Text(line).font(.system(size: small * unit)).foregroundStyle(Color(hex: 0xD6E0EE).opacity(strong ? 1 : 0.84))
             }
             .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.6)
+            .frame(maxWidth: 18 * large * unit)
             .id(title)
             .transition(change)
         }
-        .animation(.default, value: title)
+        .animation(.easeInOut(duration: fade), value: title)
     }
 
     /// The old words leave before the new ones come.
     private var change: AnyTransition {
-        let half = reduceMotion ? 0.15 : 0.5
+        let half = fade / 2
         return .asymmetric(insertion: .opacity.animation(.easeOut(duration: half).delay(half)),
                            removal: .opacity.animation(.easeIn(duration: half)))
     }
@@ -143,15 +139,16 @@ struct BreakScreen: View {
         return HStack(spacing: 2 * unit, content: content)
             .padding(1.25 * unit)
             .background(shape.fill(Color(hex: 0x0E121A).opacity(0.55)))
-            .overlay(shape.strokeBorder(.white.opacity(0.1)).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(edge).allowsHitTesting(false))
             .shadow(color: .black.opacity(0.28), radius: 2.5 * unit, y: unit)
             .fixedSize()
     }
 
-    private var divider: some View { Rectangle().fill(.white.opacity(0.11)).frame(width: 1, height: 5 * unit) }
+    private var divider: some View { Rectangle().fill(edge).frame(width: 1, height: 5 * unit) }
 
     private func skip(hint: Bool) -> some View {
-        HoldButton(hold: hold, ink: .white, scale: foot, corner: 12.5, hint: hint ? "Esc" : nil)
+        // An upright screen has less room beside the lengths.
+        HoldButton(hold: hold, ink: .white, scale: foot, width: upright ? 132 : 164, corner: 12.5, hint: hint ? "Esc" : nil)
     }
 
     private func length(labelled: Bool) -> some View {
@@ -170,7 +167,7 @@ struct BreakScreen: View {
                     KeyHint(key: "⌘Z", scale: foot)
                 }
                 .padding(.horizontal, 15 * foot).frame(height: 38 * foot)
-                .background(shape.fill(.white.opacity(0.08))).overlay(shape.strokeBorder(.white.opacity(0.1)))
+                .background(shape.fill(.white.opacity(0.08))).overlay(shape.strokeBorder(edge))
                 .contentShape(shape)
             }
             .buttonStyle(.plain)
@@ -178,7 +175,7 @@ struct BreakScreen: View {
             .help("Go back to the countdown from before (⌘Z)")
         } else {
             HStack(spacing: 7 * foot) {
-                SnoozeLabel(hold: hold, color: .white.opacity(0.62), size: 12.5 * foot, holding: Color(hex: 0xFFA082)).padding(.leading, 8 * foot)
+                SnoozeLabel(hold: hold, color: .white.opacity(strong ? 1 : 0.62), size: 12.5 * foot, holding: Color(hex: 0xFFA082)).padding(.leading, 8 * foot)
                 SnoozePills(hold: hold, minutes: model.snoozes, ink: .white, corner: 10.5, scale: foot)
             }
         }
@@ -226,7 +223,7 @@ enum OtherScreens: String, CaseIterable {
 
     var name: String {
         switch self {
-        case .gradient: return "Gradient"
+        case .gradient: return "The sky"
         case .black: return "Black"
         case .dim: return "Dimmed"
         case .same: return "The break"
@@ -239,7 +236,7 @@ struct QuietScreen: View {
     @ObservedObject var model: CardModel
     let look: OtherScreens
     let size: CGSize
-    private var tone: Dusk.Tone { model.seconds <= 0 ? .over : model.isLongBreak ? .long : .rest }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -247,7 +244,7 @@ struct QuietScreen: View {
             case .black: Color.black
             case .dim: Color.black.opacity(0.72)
             // The same sky as the break.
-            default: Dusk(tone: tone).animation(.easeInOut(duration: 0.6), value: tone)
+            default: Dusk(tone: model.tone).animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.6), value: model.tone)
             }
         }
         .frame(width: size.width, height: size.height)

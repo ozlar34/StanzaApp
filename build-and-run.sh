@@ -53,9 +53,6 @@ rm -rf "$staging/previous.app"
 echo "Built $installed"
 
 if [[ "$destination" == /Applications ]]; then
-    # Migrate installations that predate the Stanza rename.
-    legacy="$destination/StandingDeskTimer.app"
-    if is_stanza_bundle "$legacy"; then rm -rf "$legacy"; fi
     # Otherwise open can foreground the previous build.
     if pkill -x StandingDeskTimer; then sleep 1; fi
     open "$installed"

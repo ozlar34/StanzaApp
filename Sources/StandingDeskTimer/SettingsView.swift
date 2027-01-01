@@ -197,6 +197,7 @@ struct SettingsView: View {
         let model = CardModel()
         model.compact = preferences.corner
         model.seconds = preferences.times.warning
+        model.lead = preferences.times.warning
         model.snoozes = preferences.times.snoozes
         model.nextBreakMinutes = preferences.times.shortBreak
         return CardView(model: model, hold: BreakHold(allowed: { _ in false }, done: { _ in }), actions: CardActions())

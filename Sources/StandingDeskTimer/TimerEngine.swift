@@ -103,7 +103,7 @@ final class TimerEngine: ObservableObject {
     var isRunning: Bool { pauseReason == nil }
     var isOvertime: Bool { currentSeconds <= 0 }
     var isBreakDue: Bool { state == .desk && isOvertime }
-    /// Only holding for three seconds ends a running break. After that the next input does.
+    /// Only a hold ends a running break. After that the next input does.
     var breakRunning: Bool { state == .away && secondsRemaining(at: now()) > 0 }
     var reminderDismissed: Bool { isBreakDue && cardClosed }
     var deskSeconds: Int { settings.work * 60 }
@@ -376,8 +376,7 @@ final class TimerEngine: ObservableObject {
         let seconds = activeMode == .away ? intervalSeconds : deskSeconds
         breakHidden = false
         if activeMode == .desk { sessionCompleted = false }
-        resetClock(seconds, interval: seconds)
-        if isRunning { deadline = now().addingTimeInterval(Double(seconds)) }
+        resetClock(seconds)
         saveState()
     }
 

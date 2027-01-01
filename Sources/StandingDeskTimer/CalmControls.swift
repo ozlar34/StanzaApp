@@ -56,7 +56,7 @@ struct RingClock: View {
 
 /// Stanza's sign: a warm tile with the marks of a kitchen timer. The app icon is its large brother.
 struct Badge: View {
-    var size: CGFloat = 46
+    let size: CGFloat
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
@@ -87,9 +87,9 @@ struct Badge: View {
     }
 }
 
-/// Every button in the panel and on the cards.
+/// The buttons of the panel and the settings.
 struct CalmButton: ButtonStyle {
-    enum Kind { case main, quiet, plain, outline }
+    enum Kind { case main, quiet, plain }
     let theme: Theme
     var kind = Kind.quiet
     /// Shares the row equally with its neighbours.
@@ -117,7 +117,7 @@ struct CalmButton: ButtonStyle {
             }
             .overlay(shape.fill((filled ? Color.white : theme.ink)
                 .opacity(!enabled ? 0 : configuration.isPressed ? 0.16 : hovered ? 0.08 : 0)))
-            .overlay(shape.strokeBorder(contrast == .increased ? words : kind == .outline ? theme.line : .clear))
+            .overlay(shape.strokeBorder(contrast == .increased ? words : .clear))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(enabled ? 1 : 0.45)
             .fixedSize(horizontal: !wide, vertical: true)
@@ -126,13 +126,12 @@ struct CalmButton: ButtonStyle {
     }
 }
 
-/// The snooze times as pills that need to be held. The minute mark (′) stands for
-/// the word; VoiceOver and the tooltip say it in full.
+/// The snooze times, each to be held: pills in the panel, keys on the cards and the break
+/// screen. The minute mark (′) stands for the word; VoiceOver and the tooltip say it in full.
 struct SnoozePills: View {
     @ObservedObject var hold: BreakHold
     let minutes: [Int]
     let ink: Color
-    var height: CGFloat = 34
     /// Set on the cards and the break screen: keys of one width with this corner, not pills that share the row.
     var corner: CGFloat?
     var scale: CGFloat = 1
@@ -140,7 +139,7 @@ struct SnoozePills: View {
     var body: some View {
         HStack(spacing: (corner == nil ? 8 : 5) * scale) {
             ForEach(minutes, id: \.self) {
-                HoldButton(hold: hold, ink: ink, action: .snooze($0), scale: scale, width: corner == nil ? nil : 46, height: height, corner: corner)
+                HoldButton(hold: hold, ink: ink, action: .snooze($0), scale: scale, width: corner == nil ? nil : 46, height: 34, corner: corner)
             }
         }
     }
@@ -150,7 +149,7 @@ struct SnoozePills: View {
 struct SnoozeLabel: View {
     @ObservedObject var hold: BreakHold
     let color: Color
-    var size: CGFloat = 12.5
+    let size: CGFloat
     /// The colour while you hold. Without it the words keep theirs.
     var holding: Color?
 
@@ -172,11 +171,13 @@ struct BreakLength: View {
     var scale: CGFloat = 1
     var labelled = true
     let action: (Int) -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let strong = contrast == .increased
         HStack(spacing: 2 * scale) {
             if labelled {
-                Text("Length").font(.system(size: 12.5 * scale, weight: .medium)).foregroundStyle(ink.opacity(0.62))
+                Text("Length").font(.system(size: 12.5 * scale, weight: .medium)).foregroundStyle(ink.opacity(strong ? 1 : 0.62))
                     .fixedSize().padding(.horizontal, 7 * scale).accessibilityHidden(true)
             }
             ForEach(model.breakLengths, id: \.self) { value in
@@ -186,9 +187,10 @@ struct BreakLength: View {
                 Button { action(value) } label: {
                     Text("\(value)′").monospacedDigit()
                         .font(.system(size: 14 * scale, weight: chosen ? .semibold : .medium))
-                        .foregroundStyle(ink.opacity(chosen ? 1 : allowed ? 0.6 : 0.22))
+                        .foregroundStyle(ink.opacity(chosen || strong && allowed ? 1 : allowed ? 0.6 : strong ? 0.45 : 0.22))
                         .frame(width: 42 * scale, height: 34 * scale)
                         .background(shape.fill(ink.opacity(chosen ? 0.16 : 0)))
+                        .overlay(shape.strokeBorder(ink.opacity(chosen && strong ? 1 : 0)))
                         .contentShape(shape)
                 }
                 .buttonStyle(.plain)
@@ -216,6 +218,7 @@ struct HoldButton: View {
     var hint: String?
     @State private var fill: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var held: Bool { hold.holds(action) }
     private var words: String {
@@ -249,12 +252,13 @@ struct HoldButton: View {
             .frame(maxWidth: width == nil ? .infinity : nil)
             .frame(width: width.map { $0 * scale }, height: height * scale)
             .background {
-                shape.fill(corner == nil ? ink.opacity(scheme == .dark ? 0.13 : 0.07) : scheme == .dark ? .white.opacity(0.08) : .white.opacity(0.72))
-                LeadingPart(part: fill).fill(LinearGradient(colors: Theme.warmColors, startPoint: .leading, endPoint: .trailing))
+                shape.fill(corner == nil ? ink.opacity(scheme == .dark ? 0.13 : 0.07) : Theme.of(scheme).key)
+                LeadingPart(part: fill).fill(LinearGradient(colors: contrast == .increased ? Theme.strongColors : Theme.warmColors, startPoint: .leading, endPoint: .trailing))
             }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [ink.opacity(scheme == .dark ? 0.34 : 0.14), ink.opacity(0.08)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+            .overlay(shape.strokeBorder(contrast == .increased ? AnyShapeStyle(ink.opacity(0.7))
+                                        : AnyShapeStyle(LinearGradient(colors: [ink.opacity(scheme == .dark ? 0.34 : 0.14), ink.opacity(0.08)],
+                                                                       startPoint: .top, endPoint: .bottom)), lineWidth: 0.8))
             // While one snooze time is held, the others step back.
             .opacity(hold.isSnoozing && !held && action != .skip ? 0.48 : 1)
             .onChange(of: held) { held in
@@ -339,15 +343,13 @@ struct NextPosture: View {
     var accent: Color?
     let onToggle: () -> Void
 
-    private func words(_ posture: Posture) -> String { posture == .standing ? "Stand up" : "Sit down" }
-
     var body: some View {
         HStack(spacing: 7 * scale) {
             (skipped ? target.opposite : target).icon.image(side: 15 * scale).foregroundStyle(accent ?? ink.opacity(0.75))
-            Text(skipped ? "Stay \(target.opposite.title.lowercased())" : words(target) + " next")
+            Text(skipped ? target.stay : target.next)
                 .font(.system(size: 14 * scale, weight: .medium)).lineLimit(1)
             Button(action: onToggle) {
-                Text(skipped ? words(target) + " instead" : "Stay \(target.opposite.title.lowercased())")
+                Text(skipped ? target.move + " instead" : target.stay)
                     .font(.system(size: 12.5 * scale, weight: .medium)).lineLimit(1)
                     .opacity(0.9)
                     .padding(.horizontal, 10 * scale).frame(height: 24 * scale)

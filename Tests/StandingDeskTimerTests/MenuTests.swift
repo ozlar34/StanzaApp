@@ -149,23 +149,6 @@ final class MenuTests: XCTestCase {
         }
     }
 
-    /// Versions until January 2027 also saved one thing for the day. Its words leave the file with the next save.
-    func testStateWithOneThingLoadsAndDropsIt() throws {
-        let file = directory.appendingPathComponent("state.json")
-        advance(400)
-        engine.setPosture(.standing)
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        json["oneThing"] = ["current": "Draft", "enough": false, "day": 0]
-        try JSONSerialization.data(withJSONObject: json).write(to: file)
-        engine = TimerEngine(stateFileURL: file, settings: .patient)
-        engine.now = { [unowned self] in self.date }
-        engine.restoreState()
-        XCTAssertEqual(engine.currentSeconds, 1100)
-        XCTAssertEqual(engine.posture, .standing)
-        engine.saveState()
-        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("Draft"))
-    }
-
     /// Presses every control of every page, in the real window.
     @MainActor func testEverySettingWorks() throws {
         try keepingDefaults {

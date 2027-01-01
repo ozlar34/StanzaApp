@@ -229,6 +229,32 @@ final class BreakHoldTests: XCTestCase {
         }
     }
 
+    /// The break screen takes a moment to fade. It keeps its picture, also when the card for the new position comes at once.
+    @MainActor func testFadingBreakKeepsItsPicture() async throws {
+        _ = NSApplication.shared
+        let preferences = Preferences()
+        let corner = preferences.corner
+        defer { preferences.corner = corner }
+        preferences.corner = false
+        engine.backToDesk()
+        engine.updateRhythm(enabled: true)
+        let controller = BreakAlertController(engine: engine, preferences: preferences, hold: hold)
+        date.addTimeInterval(Double(engine.deskSeconds) - 30)
+        engine.tick()
+        engine.takeBreak()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let (total, next) = (controller.screen.total, controller.screen.pendingPosture)
+        XCTAssertNotNil(next)
+        engine.backToDesk()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(controller.model.kind, .posture)
+        XCTAssertNotEqual(controller.model.total, total)
+        XCTAssertEqual(controller.screen.kind, .onBreak)
+        XCTAssertEqual(controller.screen.total, total)
+        XCTAssertEqual(controller.screen.pendingPosture, next)
+        engine.closePostureCard()
+    }
+
     @MainActor func testCallAndCornerStyleLeaveTheScreensFree() async throws {
         _ = NSApplication.shared
         let preferences = Preferences()

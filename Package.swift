@@ -9,8 +9,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "StandingDeskTimer",
-            path: "Sources/StandingDeskTimer",
-            exclude: ["icon.png"] // The app icon as a picture. Scripts/make-icon.swift draws it.
+            path: "Sources/StandingDeskTimer"
         ),
         .testTarget(name: "StandingDeskTimerTests", dependencies: ["StandingDeskTimer"])
     ]

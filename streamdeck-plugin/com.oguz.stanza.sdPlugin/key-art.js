@@ -22,7 +22,7 @@ const GLYPH = {
   off: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>', // power
 };
 
-// The colours of the app: warm at the desk, cool on the night sky of the break
+// The colours of the app: warm at the desk, cool on the dark sky of the break
 // screen, grey when paused, and the full warm badge when it is time to move.
 const WARM = ["#FF8F54", "#ED3D2B"];
 const COOL = ["#9EE6FF", "#5C9EFF"];
@@ -30,7 +30,7 @@ const GREY = ["#A9ADB8", "#7F8490"];
 const LOOK = {
   sitting: { ring: WARM, ground: ["#2A1B22", "#131218"] },
   standing: { ring: WARM, ground: ["#2A1B22", "#131218"] },
-  away: { ring: COOL, ground: ["#2A2390", "#0B1038"] },
+  away: { ring: COOL, ground: ["#152234", "#090C12"] },
   paused: { ring: GREY, ground: ["#26272E", "#131318"] },
   off: { ring: GREY, ground: ["#26272E", "#131318"] },
 };

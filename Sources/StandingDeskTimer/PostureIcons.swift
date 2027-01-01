@@ -3,6 +3,11 @@ import SwiftUI
 
 extension Posture {
     var icon: PostureIcon { self == .sitting ? .sitting : .standing }
+    /// "Stand up" or "Sit down": what you do to get there.
+    var move: String { self == .standing ? "Stand up" : "Sit down" }
+    var next: String { move + " next" }
+    /// "Stay sitting": the button that keeps you where you are, shown beside a change to this position.
+    var stay: String { "Stay " + opposite.title.lowercased() }
 }
 
 /// Stanza's own figures (designed by GPT-6.3-Astra): one family with matching
@@ -71,7 +76,7 @@ enum PostureIcon {
 
 /// Minimalist kitchen-timer tomato mark for Pomodoro long breaks.
 struct TomatoMark: View {
-    var size: CGFloat = 14
+    let size: CGFloat
     var active = true
 
     var body: some View {

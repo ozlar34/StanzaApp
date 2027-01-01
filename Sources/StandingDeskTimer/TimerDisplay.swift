@@ -3,7 +3,6 @@ import Foundation
 /// Labels shared by the panel, reminder card, and menu bar.
 extension TimerEngine {
     var formattedTime: String { Self.clock(currentSeconds) }
-    var menuBarTime: String { menuBarTime(showSeconds: true) }
 
     /// With seconds hidden, shows whole minutes ("19m") until the final minute ("01:00"…"00:00"),
     /// then whole overdue minutes ("+1m") once past a minute.
@@ -18,9 +17,6 @@ extension TimerEngine {
         if elapsed == 0 { return "00:00" }
         if elapsed < 60 { return "+\(elapsed)m" }
         return elapsed % 60 == 0 ? "+\(elapsed / 60)h" : "+\(elapsed / 60)h \(elapsed % 60)m"
-    }
-    var remainingFraction: Double {
-        min(1, max(0, Double(currentSeconds) / Double(intervalSeconds)))
     }
     var postureAction: String {
         posture == .sitting ? "Stand up" : "Sit down"
@@ -39,10 +35,7 @@ extension TimerEngine {
         }
         if state == .away {
             if isOvertime {
-                if let next = nextPostureChange {
-                    return next == .standing ? "Stand up next" : "Sit down next"
-                }
-                return "Break complete"
+                return nextPostureChange?.next ?? "Break complete"
             }
             return isLongBreak ? "Long break remaining" : "Break remaining"
         }

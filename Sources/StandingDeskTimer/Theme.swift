@@ -7,7 +7,7 @@ struct Theme {
     let ink: Color
     /// Secondary words.
     let muted: Color
-    /// A quiet button, and the edge of an outlined one.
+    /// A quiet button, and the edge of a choice in the settings.
     let quiet, line: Color
     /// The empty part of the ring.
     let track: Color
@@ -33,7 +33,6 @@ struct Theme {
     /// White words on these reach 4.5:1. Used with Increase Contrast.
     static let strongColors = [Color(hex: 0xC2410C), Color(hex: 0xB3261E)]
     static let warm = LinearGradient(colors: warmColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let cool = LinearGradient(colors: coolColors, startPoint: .top, endPoint: .bottom)
     /// The ring. The break is deeper on light glass, where the pale end would vanish.
     /// `strong` is for Increase Contrast: on light glass both ends then reach 3:1.
     func ring(onBreak: Bool, strong: Bool) -> LinearGradient {
@@ -143,6 +142,9 @@ struct Dusk: View {
                         .frame(width: 2 * light.width * box.size.width, height: 2 * light.height * box.size.height)
                         .position(x: light.x * box.size.width, y: light.y * box.size.height)
                 }
+                // The horizon.
+                LinearGradient(colors: [.clear, .white.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: box.size.width * 0.76, height: 1).position(x: box.size.width / 2, y: box.size.height - 0.5)
             }
         }
         .clipped()

@@ -24,7 +24,7 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
-  <img src="docs/card-light.png" alt="The break screen with a cue and the time left, the glass reminder with Start break and snooze times, and the small card for the corner">
+  <img src="docs/card-light.png" alt="The break screen with the time left over a line that runs out and one suggestion, the card that says a break is coming, and the small card for the corner">
 </picture>
 
 ## Meetings and presentations
@@ -86,7 +86,7 @@ ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
   ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
 ```
 
-The key has the look of the app: a warm ring at the desk, the full orange badge when a break is due, a blue ring on a night sky during a break (with a checkmark when done) and grey when paused (with a camera icon during calls). Press to pause or resume during ordinary work, or to start a break when the card is up. During a break, hold it to skip, as long as you chose in the settings: the ring fills while you hold. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
+The key has the look of the app: a warm ring at the desk, the full orange badge when a break is due, a blue ring on the dark sky of the break (with a checkmark when done) and grey when paused (with a camera icon during calls). Press to pause or resume during ordinary work, or to start a break when the card is up. During a break, hold it to skip, as long as you chose in the settings: the ring fills while you hold. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
 
 Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline about once a second, only while its key is on screen, and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
 
@@ -101,7 +101,7 @@ Stanza is glass over your desktop, with its own colours only where they say some
 - **Nothing moves all the time** except the clock: short fades and the fill of a button you hold. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
 - **Glass needs macOS 26.** Older systems get a blur with a light edge. The cards are nearly solid, so their words are readable over any window.
 
-The colours and the glass live in `Theme.swift`, the ring and the buttons in `CalmControls.swift`, the cards in `Cards.swift`, the break in `BreakScreen.swift`, the hold in `BreakHold.swift` and every time you can choose in `TimerSettings.swift`. `swift Scripts/make-icon.swift Scripts/AppIcon.icns Sources/StandingDeskTimer/icon.png` draws the icon.
+The colours and the glass live in `Theme.swift`, the ring and the buttons in `CalmControls.swift`, the cards in `Cards.swift`, the break in `BreakScreen.swift`, the hold in `BreakHold.swift` and every time you can choose in `TimerSettings.swift`. `swift Scripts/make-icon.swift Scripts/AppIcon.icns` draws the icon.
 
 If Stanza itself ever hangs during a break, a guard beside it ends the app after about ten seconds and opens it again without covering the screens.
 

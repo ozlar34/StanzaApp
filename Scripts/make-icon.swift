@@ -1,6 +1,6 @@
 // Draws the app icon: the badge of the reminder with more depth. Small sizes
 // get fewer and thicker marks, the smallest a ring, so the icon stays readable at 16 pixels.
-// Run from the repo root: swift Scripts/make-icon.swift Scripts/AppIcon.icns Sources/StandingDeskTimer/icon.png
+// Run from the repo root: swift Scripts/make-icon.swift Scripts/AppIcon.icns
 import AppKit
 
 func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
@@ -84,7 +84,7 @@ func icon(_ pixels: Int) -> Data {
     return NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!
 }
 
-let out = CommandLine.arguments[1], picture = CommandLine.arguments[2]
+let out = CommandLine.arguments[1]
 let set = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".iconset")
 try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: set) }
@@ -97,4 +97,3 @@ tool.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 tool.arguments = ["-c", "icns", set.path, "-o", out]
 try tool.run()
 tool.waitUntilExit()
-try icon(1024).write(to: URL(fileURLWithPath: picture))

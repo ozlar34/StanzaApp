@@ -96,13 +96,6 @@ struct CallMonitor {
         return hasTwoWayAudio(in: activities)
     }
 
-    static func hasActiveCamera() -> Bool {
-        for device in cameraDeviceIDs() {
-            if isCameraRunning(device) { return true }
-        }
-        return false
-    }
-
     // MARK: - Core Audio & CoreMediaIO helpers
 
     @available(macOS 14.2, *)
