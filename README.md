@@ -111,7 +111,7 @@ The colours and the glass live in `Theme.swift`, the ring and the buttons in `Ca
 
 If Stanza itself ever hangs during a break, a guard beside it ends the app after about ten seconds and opens it again without covering the screens.
 
-Stanza listens for macOS microphone and camera hardware changes and only inspects Core Audio processes while a microphone is actually active, so background audio checks cost near zero during normal work. macOS also reports lock, sleep and wake itself. Most of what is left is macOS drawing the seconds in the menu bar, which you can hide in **Settings → General**. In a five-minute measurement on an Apple M4, Stanza used 1.3% of one processor core at the desk, 1.4% with the reminder on screen and 1.6% on a break.
+Stanza listens for macOS microphone and camera hardware changes and only inspects Core Audio processes while a microphone is actually active, so background audio checks cost near zero during normal work. macOS also reports lock, sleep and wake itself. Most of what is left is macOS drawing the seconds in the menu bar, which you can hide in **Settings → General**. In a five-minute measurement on an Apple M4 with the screen locked, Stanza used 1.3% of one processor core at the desk, 1.4% with the reminder on screen and 1.6% on a break.
 
 ## Development
 
