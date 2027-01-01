@@ -11,15 +11,16 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 ## A working day
 
-- **At your desk** the ring shows the time that is left. Choose **Start break** or **Pause**. Stand up or sit down through **⋯** or a right-click on the clock in the menu bar. That keeps the countdown. Stanza uses your selection and never measures your posture.
-- **Sit / stand rhythm** (optional, in **Settings → Sit and stand**) lets you alternate posture across 25-minute sessions: **3 sitting sessions then 1 standing session** (default), or any mix of 1 to 4 sitting and 1 to 4 standing sessions. During the break before a switch, Stanza shows **Stand up next** (or **Sit down next**), with **Stay sitting** or **Stay standing** beside it if you need to skip it. Partial sessions and mid-session idle resets do not advance the cycle; days reset to Sitting 1 at 4 am.
-- **Pomodoro long breaks** (optional, on the same page) automatically start a **15-minute long break** at the end of each full cycle (or every 4 completed sessions when the posture rhythm is off), marked with a tomato icon. You can still choose 2′ or 5′ during the break.
-- **After 25 minutes** a small glass card comes down at the top of the screen. Choose **Start break** or a snooze of 5′, 10′ or 15′, counted from the moment you click. The card stays while you are at your desk and never takes the keyboard. Move the pointer over it for the ×, which silences this interval. The panel then offers the snooze times or **Restart 25**. A plus sign in the menu bar shows time past zero.
-- **On a break** every screen turns into the break screen: one cue, the time that is left and nothing else to read. The cue changes once a minute: a short walk, a look far away, some water. Choose 2′, 5′ or 15′ at the bottom to change the length of this break. The time you were already away counts. When the break is over, the next input starts desk time.
-- **Need to go back earlier?** Hold **Hold to skip** for three seconds, or hold Escape. Letting go early changes nothing. There is no quicker way: the panel and the Stream Deck key ask for the same three seconds, and the menus and ⌘1 do not offer a way back while the break runs. A call, a pause or a locked screen still clears the break screen at once, and the break goes on after it.
+- **At your desk** the ring counts down 50 minutes and says what it counts to. Choose **Start break** or **Pause**. Stand up or sit down through **⋯** or a right-click on the clock in the menu bar. That keeps the countdown. Stanza uses your selection and never measures your posture.
+- **One minute before the break** a small glass card comes down: **Break coming up**. Finish your thought, or choose **Start now**. When the minute is over, the break starts by itself. The × only hides the card. The card never takes the keyboard.
+- **Not now?** Hold 5′, 10′ or 15′ for two seconds to snooze. A click does nothing. You can do this on the card, in the panel, and in the first minute of a break that came by itself.
+- **On a break** the screen you used last turns into the break screen: one suggestion, the time that is left and nothing else to read. Your other screens show only the gradient. The next break brings the next suggestion: a short walk, a look far away, some water. Change the **Length** at the bottom for this break only. When the break is over, the next input starts desk time.
+- **Need to go back earlier?** Hold **Hold to skip** for three seconds, or hold Escape. Letting go early changes nothing. There is no quicker way: the panel and the Stream Deck key ask for the same hold, and the menus and ⌘1 do not offer a way back while the break runs. A call, a pause or a locked screen still clears the break screen at once, and the break goes on after it.
 - **Started a break by mistake?** For the first 10 seconds of an early break, **Undo break** (⌘Z) restores the original desk or snooze deadline. A pause, lock, restart or relaunch ends the undo window.
-- **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return (and advances the posture cycle only if the 25-minute session had already finished). A running walk continues across sleep.
-- **Without locking**, five minutes of inactivity can also count as a break before a reminder appears. Once visible, the reminder stays up through inactivity. Apps keeping the display awake can suppress this check. Quiet reading can look like an absence. Stanza reads an idle counter and cannot tell whether you exercised.
+- **Sit / stand rhythm** (optional, in **Settings → Sit and stand**) changes your position at every break, or after 1 to 4 sessions of each. During the break before a change, Stanza shows **Stand up next** (or **Sit down next**), with **Stay sitting** or **Stay standing** beside it. After the break a small card says it again, for one minute. A session counts when four fifths of it are done, so a break that starts a little early still counts. Days start with sitting at 4 am.
+- **Long breaks** (optional, in **Settings → Work and breaks**) make every 2nd, 3rd, 4th or 6th break longer, marked with a tomato icon.
+- **At lunch** lock the Mac and walk away. A short lock freezes the desk clock. Five minutes away starts a fresh interval when you return. A running break continues across sleep.
+- **Without locking**, five minutes of inactivity also count as a break. If you come back earlier and the time is over, you still get the full warning. Apps keeping the display awake can suppress this check. After 30 minutes without any input no break covers the screen, so a film or a Mac without a person is left alone. Stanza reads an idle counter and cannot tell whether you exercised.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
@@ -30,7 +31,7 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 
 Stanza detects live calls in any app without an app list, calendar access, or media permissions. On macOS 14.2 or newer, it checks Core Audio flags for two-way audio (microphone and speaker active in the same app) so dictation and media playback are ignored. On macOS 13 or newer, it also checks CoreMediaIO flags for an active camera.
 
-While a call stays active for about 10 seconds, Stanza freezes the timer, clears the break screen and suppresses cards and chimes. Brief camera checks or sound chimes are ignored. After 15 to 20 seconds without the signal it resumes, with a minute of grace before a desk reminder. **Resume now** overrides the current detected call. You can turn detection off in **Settings → Calls**.
+While a call stays active for about 10 seconds, Stanza freezes the timer, clears the break screen and suppresses cards and chimes. Brief camera checks or sound chimes are ignored. After 15 to 20 seconds without the signal it resumes, with a minute of grace before the next card. **Resume now** overrides the current detected call. You can turn detection off in **Settings → Calls**.
 
 This is an estimate. Listen-only calls with both microphone and camera off may go undetected, while longer on-camera recordings can trigger a pause. **Cards can appear in screen sharing or recordings.** Before a presentation or when detection isn't available, use **⋯ → Pause for…** and choose 15, 30 or 60 minutes. An indefinite manual pause survives relaunch and stays paused until you resume.
 
@@ -43,10 +44,10 @@ The reminder leaves keyboard focus with your current application. The break scre
 | Shortcut | Action |
 | --- | --- |
 | ⌘1 | Start a break, or go on after a pause or a finished break |
-| ⌘5 | Snooze a due reminder for five minutes |
+| ⌘5 | Hold for two seconds to snooze |
 | ⌘P | Pause |
 | ⌘Z | Undo an early break within 10 seconds (also on the break screen) |
-| ⌘. | Close the reminder |
+| ⌘. | Hide the card |
 | ⌘, | Open Settings |
 | Escape | Close the panel. On the break screen: hold for three seconds to skip |
 
@@ -55,12 +56,14 @@ The reminder leaves keyboard focus with your current application. The break scre
 | Page | What it holds |
 | --- | --- |
 | General | Open at login, seconds in the menu bar |
-| Reminders | Reminder style, sound |
-| Sit and stand | The sit / stand rhythm and long breaks |
-| Calls | Pause for calls |
+| Work and breaks | Minutes of work and of a break, long breaks, whether breaks start by themselves, when time away counts |
+| Before a break | How early the card comes, the snooze times, how long to hold, the sound |
+| Break screen | Whole screen or a small card in the corner, what your other screens show, how long to hold to skip, your own suggestions |
+| Sit and stand | The sit / stand rhythm and the card after a change |
+| Calls | Pause for calls, and pause now |
 | Keyboard | The panel shortcut and a list of all keys |
 
-**Reminder style** lets you choose between the whole screen and a small card in the corner. With the small card no screen is covered, and the break needs the same hold to skip. Style changes apply the next time a card opens. Turning off **Show seconds in the menu bar** shows whole minutes (`19m`) until the final minute, which keeps the menu bar calmer and saves redraws. Sound defaults to the first reminder only. You can turn it off or also chime when a break finishes. Restart resets the current interval and preserves a pause.
+Every setting has a good default, so you need none of them. With the small card no screen is covered, and the break needs the same hold to skip. If breaks do not start by themselves, the card stays and asks you to move until you answer. New times count from now on and keep the work you already did. Your other screens can show the gradient, black, a dimmed desktop, the whole break or nothing. Turning off **Show seconds in the menu bar** shows whole minutes (`19m`) until the final minute, which keeps the menu bar calmer and saves redraws. **Restart timer** resets the current interval and preserves a pause.
 
 ## Install
 
@@ -83,7 +86,7 @@ ln -s "$PWD/streamdeck-plugin/com.oguz.stanza.sdPlugin" \
   ~/Library/Application\ Support/com.elgato.StreamDeck/Plugins/
 ```
 
-The key has the look of the app: a warm ring at the desk, the full orange badge when a break is due, a blue ring on a night sky during a break (with a checkmark when done) and grey when paused (with a camera icon during calls). Press to pause or resume during ordinary work, or to start a break when due. During a break, hold it for three seconds to skip: the ring fills while you hold. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
+The key has the look of the app: a warm ring at the desk, the full orange badge when a break is due, a blue ring on a night sky during a break (with a checkmark when done) and grey when paused (with a camera icon during calls). Press to pause or resume during ordinary work, or to start a break when the card is up. During a break, hold it to skip, as long as you chose in the settings: the ring fills while you hold. A power symbol launches Stanza. The keyboard shortcut always controls the panel independently.
 
 Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/state.json` every ten seconds and on transitions. The plugin reads the saved deadline about once a second, only while its key is on screen, and uses a 30-second fallback for stale data. For compatibility with older files, the phase named `standing` on disk means away, while `posture` describes desk position. The key uses [Lucide](https://lucide.dev) icons (ISC). Regenerate static icons with `node Scripts/generate-streamdeck-icons.js`.
 
@@ -94,10 +97,10 @@ Stanza is glass over your desktop, with its own colours only where they say some
 - **The large dial lives in the panel only.** The reminder is a small card with one line, and the break screen is a title, a line and the time.
 - **The break screen** has its own night colours, so a wallpaper can never turn them grey. Its gradient is drawn once and stands still. The words grow with the screen.
 - **When in doubt: fewer things, a bigger title, more air.**
-- **Nothing moves all the time** except the clock: short fades, the change of the cue once a minute and the fill of the hold button. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
+- **Nothing moves all the time** except the clock: short fades and the fill of a button you hold. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
 - **Glass needs macOS 26** and the soft gradient macOS 15. Older systems get a blur with a light edge and a still picture of the same gradient.
 
-The colours and the glass live in `Theme.swift`, the ring and the buttons in `CalmControls.swift`, the cards in `Cards.swift`, the break in `BreakScreen.swift` and the hold in `BreakHold.swift`. `swift Scripts/make-icon.swift Scripts/AppIcon.icns Sources/StandingDeskTimer/icon.png` draws the icon.
+The colours and the glass live in `Theme.swift`, the ring and the buttons in `CalmControls.swift`, the cards in `Cards.swift`, the break in `BreakScreen.swift`, the hold in `BreakHold.swift` and every time you can choose in `TimerSettings.swift`. `swift Scripts/make-icon.swift Scripts/AppIcon.icns Sources/StandingDeskTimer/icon.png` draws the icon.
 
 If Stanza itself ever hangs during a break, a guard beside it ends the app after about ten seconds and opens it again without covering the screens.
 

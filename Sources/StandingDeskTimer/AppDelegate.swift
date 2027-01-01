@@ -12,19 +12,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var menuPanelKeyMonitor: Any?
     private var menuPanelCursorMonitor: Any?
     private var menuPanelShadowMonitor: Any?
-    private let engine = TimerEngine()
     private var tickTimer: Timer?
     private var persistTimer: Timer?
     private var streamDeckObservers: [NSObjectProtocol] = []
     private var settingsWindow: SettingsWindow?
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyEventHandler: EventHandlerRef?
-    private let preferences = Preferences()
+    private let preferences: Preferences
+    private let engine: TimerEngine
     private var callMonitor = CallMonitor()
     private let callWatcher = CallHardwareWatcher()
     private var statusWatcher: AnyCancellable?
     private var callsPrefWatcher: AnyCancellable?
     private var secondsPrefWatcher: AnyCancellable?
+    private var timesPrefWatcher: AnyCancellable?
     private var sawLock = false
     private var displayHeld = false
     /// Counts sleep and wake reports, so a delayed answer to an old one does nothing.
@@ -36,14 +37,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var breakAlert = BreakAlertController(engine: engine, preferences: preferences, hold: hold)
     private lazy var timerMenu = TimerMenu(engine: engine, preferences: preferences)
 
+    override init() {
+        preferences = Preferences()
+        engine = TimerEngine(settings: preferences.times)
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
         engine.onPhaseDue = { [weak self] in
             guard let self else { return }
-            if self.preferences.sounds == .both ||
-                (self.preferences.sounds == .reminders && self.engine.isBreakDue) {
-                Chime.play()
+            if self.preferences.sounds == .both || (self.preferences.sounds == .reminders && self.engine.activeMode == .desk) {
+                Chime.play(self.preferences.chime)
             }
         }
         engine.onSaveFailure = { [weak self] in self?.preferences.notice = .message("Couldn’t load or save timer state.") }
@@ -60,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .sink { [weak self] _ in self?.updateStatusBarTitle() }
         secondsPrefWatcher = preferences.$showSeconds.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateStatusBarTitle() }
+        timesPrefWatcher = preferences.$times.dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.engine.apply($0) }
         tickTimer = repeatingTimer(every: 1) { [weak self] in self?.heartbeat() }
         tickTimer?.tolerance = 0.15
         engine.saveState()
@@ -137,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         beats += 1
         let idle = Self.secondsSinceLastInput()
         // The same before an absence counts as a break.
-        if !displayHeld && idle >= TimerEngine.awayThreshold - 1 { displayHeld = Self.displaySleepPrevented() }
+        if !displayHeld && idle >= engine.awayThreshold - 1 { displayHeld = Self.displaySleepPrevented() }
         engine.tick(idle: idle, displayHeld: displayHeld, locked: sawLock)
     }
 
@@ -459,7 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 matching: [.keyDown]
             ) { [weak self] event in
                 guard let self, let panel = self.menuPanel, event.window === panel else { return event }
-                let handled = PanelCommand.handle(event, engine: self.engine, preferences: self.preferences,
+                let handled = PanelCommand.handle(event, engine: self.engine, preferences: self.preferences, hold: self.hold,
                                                   close: self.closeMenuPanel)
                 return handled ? nil : event
             }

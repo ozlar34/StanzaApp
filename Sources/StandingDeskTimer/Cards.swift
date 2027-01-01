@@ -3,14 +3,17 @@ import SwiftUI
 /// What the buttons on the cards and the break screen do.
 struct CardActions {
     var start: () -> Void = {}
-    var snooze: (_ minutes: Int) -> Void = { _ in }
     var length: (_ minutes: Int) -> Void = { _ in }
     var close: () -> Void = {}
     var undo: () -> Void = {}
     var toggleSkip: () -> Void = {}
+    /// The card after a change of position.
+    var keepPosture: () -> Void = {}
+    var closePosture: () -> Void = {}
 }
 
-/// The small glass card: the reminder, and the break when you chose the corner.
+/// The small glass card: the warning before a break, the new position after one, and
+/// the break itself when you chose the corner.
 struct CardView: View {
     @ObservedObject var model: CardModel
     @ObservedObject var hold: BreakHold
@@ -23,7 +26,11 @@ struct CardView: View {
 
     var body: some View {
         Group {
-            if model.kind == .reminder { reminder } else { rest }
+            switch model.kind {
+            case .reminder: reminder
+            case .onBreak: rest
+            case .posture: position
+            }
         }
         .foregroundStyle(theme.ink)
         .padding(15)
@@ -44,20 +51,64 @@ struct CardView: View {
         }
     }
 
+    /// Before the break it counts down. After zero, when the break waits for you, it asks you to move.
     private var reminder: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let near = model.seconds > 0
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 13) {
                 Badge()
-                heading("Time to move", TimerEngine.reminderLine(over: -model.seconds, interval: model.total,
-                                                                 snoozed: model.snoozed, longBreak: model.longBreakNext, brief: compact))
+                if near {
+                    heading("Break coming up", TimerEngine.warningLine(minutes: model.nextBreakMinutes, then: model.postureAfterBreak))
+                    Spacer(minLength: 0)
+                    Text(TimerEngine.short(model.seconds)).font(.system(size: compact ? 20 : 24, weight: .semibold)).monospacedDigit()
+                        .fixedSize().padding(.trailing, 20).accessibilityLabel(TimerEngine.spokenTime(model.seconds))
+                } else {
+                    heading("Time to move", TimerEngine.reminderLine(over: -model.seconds, interval: model.total,
+                                                                     snoozed: model.snoozed, longBreak: model.longBreakNext, brief: compact))
+                    Spacer(minLength: 0)
+                }
+            }
+            if compact {
+                VStack(alignment: .leading, spacing: 8) {
+                    start(near)
+                    HStack(spacing: 10) { snoozes }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    start(near).frame(width: 112)
+                    snoozes
+                }
+            }
+        }
+    }
+
+    private func start(_ near: Bool) -> some View {
+        Button(near ? "Start now" : "Start break", action: actions.start)
+            .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true, height: 34))
+            .help("Start a \(model.nextBreakMinutes)-minute break. You can then change its length.")
+    }
+
+    @ViewBuilder private var snoozes: some View {
+        SnoozeLabel(hold: hold, color: theme.muted)
+        SnoozePills(hold: hold, minutes: model.snoozes, ink: theme.ink)
+    }
+
+    /// The first mouse move clears the break screen, so the new position needs its own card.
+    private var position: some View {
+        let target = model.posture
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 13) {
+                target.icon.image(side: 24).frame(width: 46, height: 46)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.quiet))
+                heading(target == .standing ? "Now stand up" : "Now sit down", TimerEngine.until("Until your break", model.until, "at"))
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
-                Button("Start break", action: actions.start)
+                Button("Done", action: actions.closePosture)
                     .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true, height: 34))
-                    .frame(width: compact ? 112 : 142)
-                    .help(model.longBreakNext ? "Start a 15-minute break" : "Start a 5-minute break. You can then make it 2 or 15.")
-                SnoozePills(theme: theme, action: actions.snooze)
+                Button("Stay \(target.opposite.title.lowercased())", action: actions.keepPosture)
+                    .buttonStyle(CalmButton(theme: theme, wide: true, height: 34))
+                    .help("Change after the next break instead")
             }
         }
     }
@@ -87,6 +138,8 @@ struct CardView: View {
                     Button("Undo break", action: actions.undo)
                         .buttonStyle(CalmButton(theme: theme, wide: true, height: 34))
                         .help("Go back to the countdown from before")
+                } else if model.canSnooze {
+                    HStack(spacing: 10) { snoozes }
                 }
                 HStack(spacing: 8) {
                     HoldButton(hold: hold, ink: theme.ink, width: nil, height: 38)
@@ -110,9 +163,8 @@ struct CardView: View {
         // Like a notification: only there when the pointer is on the card.
         .opacity(model.pointed ? 1 : 0)
         .animation(.easeOut(duration: 0.15), value: model.pointed)
-        .accessibilityLabel("Close reminder")
-        .help("Close for this interval. The timer stays overdue.")
-        .accessibilityHint("No more prompts this interval. The timer stays overdue.")
+        .accessibilityLabel("Hide card")
+        .help(model.seconds > 0 && model.autoBreak ? "Hide the card. The break still starts." : "Hide the card. The timer runs on.")
     }
 }
 

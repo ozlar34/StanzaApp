@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The break, on every screen: one cue, one time, and the buttons at the foot.
+/// The break, on the screen you used last: one cue, one time, and the buttons at the foot.
 struct BreakScreen: View {
     @ObservedObject var model: CardModel
     @ObservedObject var hold: BreakHold
@@ -33,7 +33,7 @@ struct BreakScreen: View {
                 Spacer(minLength: 8)
                 message
                 Spacer(minLength: 8)
-                buttons.frame(height: 38 * foot).padding(.bottom, 34 * words)
+                buttons.frame(minHeight: 38 * foot).padding(.bottom, 34 * words)
             }
             .padding(.horizontal, 24)
         }
@@ -104,21 +104,75 @@ struct BreakScreen: View {
 
     @ViewBuilder private var buttons: some View {
         if !complete {
-            HStack(spacing: 10 * foot) {
-                HoldButton(hold: hold, ink: .white, scale: foot)
-                if model.canUndoBreak {
-                    Button(action: actions.undo) {
-                        Text("Undo break").font(.system(size: 14 * foot, weight: .semibold))
-                            .padding(.horizontal, 18 * foot).frame(height: 38 * foot)
-                            .background(Capsule().fill(.white.opacity(0.08)))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.8))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Go back to the countdown from before (⌘Z)")
+            // An upright screen has no room for all of them beside each other.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10 * foot) { leaving; length }
+                VStack(spacing: 12 * foot) {
+                    HStack(spacing: 10 * foot) { leaving }
+                    length
                 }
-                BreakLength(model: model, ink: .white, scale: foot, action: actions.length)
             }
         }
+    }
+
+    private var length: some View {
+        BreakLength(model: model, ink: .white, scale: foot, action: actions.length)
+    }
+
+    @ViewBuilder private var leaving: some View {
+        HoldButton(hold: hold, ink: .white, scale: foot)
+        if model.canUndoBreak {
+            Button(action: actions.undo) {
+                Text("Undo break").font(.system(size: 14 * foot, weight: .semibold))
+                    .padding(.horizontal, 18 * foot).frame(height: 38 * foot)
+                    .background(Capsule().fill(.white.opacity(0.08)))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.8))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Go back to the countdown from before (⌘Z)")
+        } else if model.canSnooze {
+            HStack(spacing: 6 * foot) {
+                SnoozeLabel(hold: hold, color: .white.opacity(0.7), size: 12.5 * foot).padding(.leading, 11 * foot)
+                ForEach(model.snoozes, id: \.self) {
+                    HoldButton(hold: hold, ink: .white, action: .snooze($0), scale: foot, width: 44, height: 30)
+                }
+            }
+            .padding(4 * foot)
+            .background(Capsule().fill(.white.opacity(0.08)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.8).allowsHitTesting(false))
+        }
+    }
+}
+
+/// What the screens beside the break show. Nothing to read and nothing to press.
+enum OtherScreens: String, CaseIterable {
+    case gradient, black, dim, same, free
+
+    var name: String {
+        switch self {
+        case .gradient: return "Gradient"
+        case .black: return "Black"
+        case .dim: return "Dimmed"
+        case .same: return "The break"
+        case .free: return "Leave free"
+        }
+    }
+}
+
+struct QuietScreen: View {
+    let look: OtherScreens
+    let size: CGSize
+
+    var body: some View {
+        Group {
+            switch look {
+            case .black: Color.black
+            case .dim: Color.black.opacity(0.72)
+            default: Glow(shade: max(size.width, size.height) * 0.5)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .accessibilityHidden(true)
     }
 }

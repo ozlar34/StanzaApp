@@ -13,7 +13,7 @@ final class MenuTests: XCTestCase {
 
     override func setUp() {
         _ = NSApplication.shared
-        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"))
+        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"), settings: .patient)
         engine.now = { [unowned self] in self.date }
         engine.restoreState()
         preferences = Preferences()
@@ -40,16 +40,16 @@ final class MenuTests: XCTestCase {
     }
 
     func testRightClickMenuInEveryState() throws {
-        XCTAssertEqual(titles(menus.quick()), ["Start break", "Pause", "Stand up", "Pause for…", "Restart 25 min", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"])
+        XCTAssertEqual(titles(menus.quick()), ["Start break", "Pause", "Stand up", "Pause for…", "Restart timer", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"])
         advance(1500)
-        XCTAssertEqual(titles(menus.quick()), ["Start break", "Snooze for…", "Close reminder", "Pause", "Pause for…", "Restart 25 min", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"])
+        XCTAssertEqual(titles(menus.quick()), ["Start break", "Hide card", "Pause", "Pause for…", "Restart timer", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"])
         engine.takeBreak()
         XCTAssertEqual(titles(menus.quick()), ["Pause", "Pause for…", "Restart break", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"], "No way back while the break runs")
         advance(300, idle: 300)
         XCTAssertTrue(titles(menus.quick()).contains("Back to desk"))
         engine.backToDesk()
         engine.setMeeting(true)
-        XCTAssertEqual(titles(menus.quick()), ["Resume now", "Stand up", "Restart 25 min", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"])
+        XCTAssertEqual(titles(menus.quick()), ["Resume now", "Stand up", "Restart timer", "—", "Open Stanza", "—", "Settings…", "Quit Stanza"])
     }
 
     func testRightClickMenuEntriesWork() throws {
@@ -71,15 +71,10 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(engine.state, .away)
         try choose("Undo break", in: menus.quick())
         XCTAssertEqual(engine.currentSeconds, 900)
-        try choose("Restart 25 min", in: menus.quick())
+        try choose("Restart timer", in: menus.quick())
         XCTAssertEqual(engine.currentSeconds, 1500)
-        for minutes in TimerEngine.snoozeMinutes {
-            advance(1500)
-            try choose("Snooze for…", "\(minutes) minutes", in: menus.quick())
-            XCTAssertEqual(engine.currentSeconds, minutes * 60)
-        }
-        advance(900)
-        try choose("Close reminder", in: menus.quick())
+        advance(1500)
+        try choose("Hide card", in: menus.quick())
         XCTAssertTrue(engine.reminderDismissed)
         engine.takeBreak()
         advance(60)
@@ -101,19 +96,19 @@ final class MenuTests: XCTestCase {
 
     func testOptionsMenuIsShortAndItsEntriesWork() throws {
         XCTAssertEqual(titles(menus.options()),
-                       ["Stand up", "Pause for…", "Restart 25 min", "—", "Settings…", "Quit Stanza"])
+                       ["Stand up", "Pause for…", "Restart timer", "—", "Settings…", "Quit Stanza"])
         try choose("Stand up", in: menus.options())
         XCTAssertEqual(engine.posture, .standing)
         try choose("Pause for…", "30 minutes", in: menus.options())
         XCTAssertEqual(engine.pauseReason, .timed)
         engine.start()
         advance(300)
-        try choose("Restart 25 min", in: menus.options())
+        try choose("Restart timer", in: menus.options())
         XCTAssertEqual(engine.currentSeconds, 1500)
         advance(1500)
-        let close = try XCTUnwrap(menus.options().item(withTitle: "Close reminder"))
+        let close = try XCTUnwrap(menus.options().item(withTitle: "Hide card"))
         XCTAssertEqual(close.keyEquivalent, ".")
-        try choose("Close reminder", in: menus.options())
+        try choose("Hide card", in: menus.options())
         XCTAssertTrue(engine.reminderDismissed)
         engine.takeBreak()
         XCTAssertFalse(titles(menus.options()).contains("Back to desk"))
@@ -125,7 +120,7 @@ final class MenuTests: XCTestCase {
 
     // MARK: - Settings
 
-    private let keys = ["sounds", "teams", "showSeconds", "panelShortcut", "cornerCards"]
+    private let keys = ["sounds", "teams", "showSeconds", "panelShortcut", "cornerCards", "times", "otherScreens", "chime"]
 
     /// Keeps the settings of the test runner as they were.
     private func keepingDefaults(_ body: () throws -> Void) rethrows {
@@ -141,6 +136,9 @@ final class MenuTests: XCTestCase {
             XCTAssertEqual(fresh.sounds, .reminders)
             XCTAssertTrue(fresh.calls && fresh.showSeconds && fresh.shortcut)
             XCTAssertFalse(fresh.corner)
+            XCTAssertEqual(fresh.times, TimerSettings())
+            XCTAssertEqual(fresh.otherScreens, .gradient)
+            XCTAssertEqual(fresh.chime, "Glass")
             UserDefaults.standard.set("Reminders and break end", forKey: "sounds")
             for key in ["teams", "showSeconds", "panelShortcut"] { UserDefaults.standard.set(false, forKey: key) }
             UserDefaults.standard.set(true, forKey: "cornerCards")
@@ -159,7 +157,7 @@ final class MenuTests: XCTestCase {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         json["oneThing"] = ["current": "Draft", "enough": false, "day": 0]
         try JSONSerialization.data(withJSONObject: json).write(to: file)
-        engine = TimerEngine(stateFileURL: file)
+        engine = TimerEngine(stateFileURL: file, settings: .patient)
         engine.now = { [unowned self] in self.date }
         engine.restoreState()
         XCTAssertEqual(engine.currentSeconds, 1100)
@@ -195,41 +193,91 @@ final class MenuTests: XCTestCase {
             try press("Show seconds in the menu bar", general)
             XCTAssertFalse(preferences.showSeconds)
             XCTAssertNotNil(Screen.element("Open Stanza when you log in", in: general))
-            try press("Reminders", general)
-            XCTAssertNotNil(Screen.element("Sound: Off", in: general), "The sidebar opens the page")
+            try press("Work and breaks", general)
+            XCTAssertNotNil(Screen.element("Work: 50", in: general), "The sidebar opens the page")
             general.close()
 
+            let times = window(.times)
+            for work in TimerSettings.workChoices {
+                try press("Work: \(work)", times)
+                XCTAssertEqual(preferences.times.work, work)
+            }
+            try press("Break: 10", times)
+            XCTAssertEqual(preferences.times.shortBreak, 10)
+            let long = engine.rhythm.pomodoroLongBreak
+            try press("Long breaks", times)
+            XCTAssertEqual(engine.rhythm.pomodoroLongBreak, !long)
+            try press("Which break is long: Every 2nd", times)
+            XCTAssertEqual(engine.rhythm.longBreakAfter, 2)
+            try press("Long break: 20", times)
+            XCTAssertEqual(preferences.times.longBreak, 20)
+            try press("Start breaks by themselves", times)
+            XCTAssertFalse(preferences.times.autoBreak)
+            try press("Time away counts as a break after: 10", times)
+            XCTAssertEqual(preferences.times.away, 10)
+            preferences.times.cues = [BreakCue(title: "Mine", line: "")]
+            settle()
+            try press("Reset", times)
+            XCTAssertEqual(preferences.times.work, 50)
+            XCTAssertEqual(preferences.times.cues.map(\.title), ["Mine"], "Your suggestions stay")
+            XCTAssertNil(Screen.element("Reset", in: times))
+            times.close()
+
             let reminders = window(.reminders)
-            try press("Small card, In the corner", reminders)
-            XCTAssertTrue(preferences.corner)
-            try press("Whole screen, The break covers it", reminders)
-            XCTAssertFalse(preferences.corner)
-            for (title, choice) in [("Both", SoundChoice.both), ("Off", .off), ("Reminders", .reminders), ("Off", .off)] {
-                try press("Sound: " + title, reminders)
+            try press("Show the card: 2 min", reminders)
+            XCTAssertEqual(preferences.times.warning, 120)
+            try press("Snooze for: 2 · 5 · 10", reminders)
+            XCTAssertEqual(preferences.times.snoozes, [2, 5, 10])
+            try press("Hold to snooze: 3 s", reminders)
+            XCTAssertEqual(preferences.times.snoozeHold, 3)
+            for (title, choice) in [("Before and after", SoundChoice.both), ("Never", .off), ("Before a break", .reminders), ("Never", .off)] {
+                try press("Play a sound: " + title, reminders)
                 XCTAssertEqual(preferences.sounds, choice)
             }
             reminders.close()
 
+            let screen = window(.screen)
+            for look in OtherScreens.allCases {
+                try press("Your other screens: " + look.name, screen)
+                XCTAssertEqual(preferences.otherScreens, look)
+            }
+            try press("Hold to skip a break: 5 s", screen)
+            XCTAssertEqual(preferences.times.skipHold, 5)
+            try press("Add", screen)
+            XCTAssertEqual(preferences.times.cues.count, 2)
+            try press("Remove suggestion 1", screen)
+            XCTAssertEqual(preferences.times.cues.map(\.title), [""])
+            try press("Use the original ones", screen)
+            XCTAssertEqual(preferences.times.cues, BreakCue.all)
+            try press("Small card, In the corner", screen)
+            XCTAssertTrue(preferences.corner)
+            try press("Whole screen, The break covers it", screen)
+            XCTAssertFalse(preferences.corner)
+            screen.close()
+
             let rhythm = window(.rhythm)
             try press("Alternate sitting and standing", rhythm)
             XCTAssertTrue(engine.rhythm.enabled)
-            try press("Sitting sessions: 2", rhythm)
-            try press("Standing sessions: 4", rhythm)
+            try press("Sitting sessions in a row: 2", rhythm)
+            try press("Standing sessions in a row: 4", rhythm)
             XCTAssertEqual([engine.rhythm.sitSessions, engine.rhythm.standSessions], [2, 4])
             try press("Reset", rhythm)
-            XCTAssertEqual([engine.rhythm.sitSessions, engine.rhythm.standSessions], [3, 1])
-            let long = engine.rhythm.pomodoroLongBreak
-            try press("Long breaks", rhythm)
-            XCTAssertEqual(engine.rhythm.pomodoroLongBreak, !long)
+            XCTAssertEqual([engine.rhythm.sitSessions, engine.rhythm.standSessions], [1, 1])
+            try press("Remind me after the break", rhythm)
+            XCTAssertFalse(preferences.times.postureCard)
             rhythm.close()
 
             let calls = window(.calls)
-            try press("Pause for calls", calls)
+            try press("Pause during calls", calls)
             XCTAssertFalse(preferences.calls)
+            try press("Pause for 30 minutes", calls)
+            XCTAssertEqual(engine.pausedUntil, date.addingTimeInterval(1800))
+            try press("Resume", calls)
+            XCTAssertTrue(engine.isRunning)
             calls.close()
 
             let keyboard = window(.keys)
-            try press("Open the panel from every app", keyboard)
+            try press("Open Stanza from any app", keyboard)
             XCTAssertFalse(preferences.shortcut)
             XCTAssertEqual(registered, 1)
             keyboard.cancelOperation(nil)
@@ -238,6 +286,8 @@ final class MenuTests: XCTestCase {
             let saved = Preferences()
             XCTAssertFalse(saved.showSeconds || saved.calls || saved.shortcut)
             XCTAssertEqual(saved.sounds, .off)
+            XCTAssertEqual(saved.times, preferences.times)
+            XCTAssertEqual(saved.otherScreens, .free)
         }
     }
 }

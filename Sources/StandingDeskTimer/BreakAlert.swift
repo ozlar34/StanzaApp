@@ -2,14 +2,16 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Shows the reminder as a glass card and the break on every screen. With the
-/// corner style both are one small card and no screen is covered.
+/// Shows the warning as a glass card and the break on the screen you used last. With
+/// the corner style both are one small card and no screen is covered.
 final class BreakAlertController {
     private let engine: TimerEngine
     private let preferences: Preferences
     let hold: BreakHold
     private(set) var card: CardPanel?
+    /// The screen with the words comes first.
     private(set) var screens: [BreakPanel] = []
+    private var coveredFrames: [NSRect] = []
     let model = CardModel()
     private var watchers: [AnyCancellable] = []
     private var shown: CardModel.Kind?
@@ -18,6 +20,7 @@ final class BreakAlertController {
 
     /// The gap between the menu bar and the card.
     private static let gap: CGFloat = 18
+    var activeScreen: () -> NSScreen? = { ActiveScreen.current }
 
     init(engine: TimerEngine, preferences: Preferences, hold: BreakHold? = nil) {
         self.preferences = preferences
@@ -71,17 +74,24 @@ final class BreakAlertController {
         set(\.pendingPosture, engine.pendingPosture)
         set(\.skipNextSwitch, engine.skipNextSwitch)
         set(\.snoozed, engine.snoozed)
+        set(\.canSnooze, engine.canSnoozeBreak)
+        set(\.snoozes, engine.settings.snoozes)
+        set(\.breakLengths, engine.settings.breakLengths)
+        set(\.autoBreak, engine.settings.autoBreak)
         set(\.longBreakNext, engine.rhythm.nextBreakIsLong)
+        set(\.nextBreakMinutes, engine.rhythm.nextBreakIsLong ? engine.settings.longBreak : engine.settings.shortBreak)
+        set(\.postureAfterBreak, engine.postureAfterBreak)
+        if let posture = engine.postureCard { set(\.posture, posture) }
         switch kind {
         case .onBreak:
             // A completed break shows no time, so it needs no new drawing each second.
             set(\.seconds, max(0, engine.currentSeconds))
             set(\.wallClock, Date().formatted(date: .omitted, time: .shortened))
-            // Words that change under your finger look like an answer to it.
-            if !hold.isHeld { set(\.cue, .at(elapsed: engine.intervalSeconds - engine.currentSeconds)) }
+            set(\.cue, engine.cue)
         case .reminder:
-            // The reminder counts whole minutes.
-            set(\.seconds, min(0, engine.currentSeconds) / 60 * 60)
+            // Seconds before the break, and whole minutes after it was due.
+            set(\.seconds, engine.currentSeconds > 0 ? engine.currentSeconds : engine.currentSeconds / 60 * 60)
+        case .posture: break
         }
     }
 
@@ -98,7 +108,7 @@ final class BreakAlertController {
         guard let shown else { return }
         if shown == .onBreak && !model.compact {
             let frames = NSScreen.screens.map(\.frame)
-            guard screens.map(\.frame) != frames else { return }
+            guard coveredFrames != frames else { return }
             // A button that disappears with its screen can no longer be let go.
             hold.cancel()
             screens.forEach(Self.remove)
@@ -109,27 +119,34 @@ final class BreakAlertController {
         }
     }
 
-    // MARK: - The break on every screen
+    // MARK: - The break
 
     private var actions: CardActions {
         CardActions(
             start: { [weak self] in
-                guard let self, self.engine.isBreakDue else { return }
+                guard let self, self.engine.breakIsNear else { return }
                 self.engine.takeBreak()
             },
-            snooze: { [weak self] in self?.engine.snooze(minutes: $0) },
             length: { [weak self] in self?.engine.setBreak(minutes: $0) },
             close: { [weak self] in self?.engine.dismiss() },
             undo: { [weak self] in self?.engine.undoBreak() },
-            toggleSkip: { [weak self] in self?.engine.toggleSkipNextSwitch() })
+            toggleSkip: { [weak self] in self?.engine.toggleSkipNextSwitch() },
+            keepPosture: { [weak self] in self?.engine.keepPosture() },
+            closePosture: { [weak self] in self?.engine.closePostureCard() })
     }
 
     private func coverScreens(fading: Bool = true) {
-        screens = NSScreen.screens.map { screen in
+        coveredFrames = NSScreen.screens.map(\.frame)
+        let others = preferences.otherScreens
+        guard let first = activeScreen() ?? NSScreen.screens.first else { return }
+        let rest = others == .free ? [] : NSScreen.screens.filter { $0 != first }
+        screens = ([first] + rest).map { screen in
             let panel = BreakPanel(frame: screen.frame)
             panel.onKey = { [weak self] in self?.key($0) ?? false }
             panel.onKeyboardLost = { [weak self] in self?.hold.end(.escape) }
-            let host = FirstClickHostingView(rootView: BreakScreen(model: model, hold: hold, size: screen.frame.size, actions: actions))
+            let host: NSView = screen == first || others == .same
+                ? FirstClickHostingView(rootView: BreakScreen(model: model, hold: hold, size: screen.frame.size, actions: actions))
+                : FirstClickHostingView(rootView: QuietScreen(look: others, size: screen.frame.size))
             host.frame = NSRect(origin: .zero, size: screen.frame.size)
             host.wantsLayer = true
             host.layer?.allowsGroupOpacity = true
@@ -160,9 +177,7 @@ final class BreakAlertController {
     /// The panel takes the keyboard without making Stanza the active app. When it
     /// leaves the screen, macOS gives the keyboard back to the app you were in.
     func takeKeyboard() {
-        guard !screens.isEmpty else { return }
-        let mouse = NSEvent.mouseLocation
-        (screens.first { $0.frame.contains(mouse) } ?? screens.first)?.makeKey()
+        screens.first?.makeKey()
     }
 
     /// Returns true for the keys that mean something during a break. All others stop here.
@@ -226,9 +241,7 @@ final class BreakAlertController {
     }
 
     private func placeCard(_ card: NSPanel) {
-        // The screen under the mouse is the one you are looking at.
-        let mouse = NSEvent.mouseLocation
-        guard let visible = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame else { return }
+        guard let visible = activeScreen()?.visibleFrame else { return }
         let size = card.frame.size, room = Glass.shadowRoom
         card.setFrameOrigin(NSPoint(x: model.compact ? visible.maxX - size.width + room - 14 : visible.midX - size.width / 2,
                                     y: visible.maxY - size.height + room - (model.compact ? 14 : Self.gap)))
@@ -288,12 +301,12 @@ final class BreakAlertController {
 /// What the card and the break screen show. A copy of the engine's values, so
 /// they keep their last picture while they fade out.
 final class CardModel: ObservableObject {
-    enum Kind { case reminder, onBreak }
+    enum Kind { case reminder, onBreak, posture }
     @Published var kind: Kind = .reminder
     @Published var compact = false
     @Published var seconds = 0
     /// The length of the interval in seconds.
-    @Published var total = TimerEngine.deskDuration
+    @Published var total = TimerSettings().work * 60
     /// When the break ends.
     @Published var until: Date?
     @Published var cue = BreakCue.all[0]
@@ -302,6 +315,15 @@ final class CardModel: ObservableObject {
     @Published var canUndoBreak = false
     @Published var isLongBreak = false
     @Published var longBreakNext = false
+    @Published var nextBreakMinutes = TimerSettings().shortBreak
+    @Published var postureAfterBreak: Posture?
+    /// The position the card after a break asks for.
+    @Published var posture = Posture.standing
+    /// A break that came by itself can still be moved.
+    @Published var canSnooze = false
+    @Published var autoBreak = true
+    @Published var snoozes = TimerSettings().snoozes
+    @Published var breakLengths = TimerSettings().breakLengths
     @Published var snoozed = false
     @Published var pendingPosture: Posture?
     @Published var skipNextSwitch = false
@@ -315,7 +337,7 @@ final class CardModel: ObservableObject {
     static func visibleKind(for engine: TimerEngine) -> Kind? {
         switch engine.state {
         case .away: return engine.breakHidden || engine.breakUncovered ? nil : .onBreak
-        case .desk: return engine.reminderVisible ? .reminder : nil
+        case .desk: return engine.reminderVisible ? .reminder : engine.postureCard == nil ? nil : .posture
         case .paused: return nil
         }
     }

@@ -66,12 +66,14 @@ function onKeyDown(context) {
   else if (action === "toggle") execFile("osascript", ["-l", "JavaScript", "-e", POST + 'post("toggle"); ""'], done);
   else {
     holds.get(context)?.();
+    const seconds = view.hold;
     holds.set(context, holdKey({
+      seconds,
       // Repeats while the key is down. It also stops by itself when this plugin
       // is gone, and Stanza takes silence for letting go.
       start() {
         const child = spawn("osascript", ["-l", "JavaScript", "-e", POST +
-          'const parent = $.getppid(); for (let i = 0; i < 25 && $.getppid() === parent; i++) { post("hold"); delay(0.2); } ""'],
+          `const parent = $.getppid(); for (let i = 0; i < ${Math.ceil((seconds ?? 3) * 5) + 10} && $.getppid() === parent; i++) { post("hold"); delay(0.2); } ""`],
           { stdio: "ignore" });
         child.on("error", done);
         return () => {

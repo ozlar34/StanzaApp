@@ -46,9 +46,10 @@ extension TimerEngine {
             }
             return isLongBreak ? "Long break remaining" : "Break remaining"
         }
-        if reminderDismissed { return "Reminder closed" }
+        if reminderDismissed { return "Card hidden" }
         if isBreakDue { return "Time to move" }
-        return snoozed ? "Reminder in" : "Next break in"
+        if breakIsNear { return "Break coming up" }
+        return snoozed ? "Snoozed, break in" : "Next break in"
     }
 
     /// "Break at 14:46", or only the words when no end is known.
@@ -68,6 +69,24 @@ extension TimerEngine {
     static func short(_ seconds: Int) -> String {
         let t = seconds.magnitude
         return t < 600 ? "\(t / 60):" + String(format: "%02d", Int(t % 60)) : clock(seconds)
+    }
+
+    /// The small words under the time in the ring: what the time counts to.
+    var ringWords: String {
+        if activeMode == .away { return isLongBreak ? "left of your long break" : "left of your break" }
+        if isBreakDue { return "over your time" }
+        if snoozed { return "of your snooze" }
+        return rhythm.nextBreakIsLong ? "until your long break" : "until your break"
+    }
+
+    /// The line on the card before a break.
+    static func warningLine(minutes: Int, then posture: Posture?) -> String {
+        let length = "\(minutes) minutes"
+        switch posture {
+        case .standing: return length + ", then stand up"
+        case .sitting: return length + ", then sit down"
+        case nil: return length + ". Finish your thought."
+        }
     }
 
     /// The line under "Time to move". Whole minutes, so it changes once a minute.

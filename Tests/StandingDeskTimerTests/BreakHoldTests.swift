@@ -13,7 +13,7 @@ final class BreakHoldTests: XCTestCase {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     override func setUp() {
-        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"))
+        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"), settings: .patient)
         engine.now = { [unowned self] in self.date }
         engine.restoreState()
         engine.takeBreak()
@@ -159,7 +159,7 @@ final class BreakHoldTests: XCTestCase {
         XCTAssertTrue(controller.screens.isEmpty)
         engine.takeBreak()
         try await Task.sleep(nanoseconds: 900_000_000)
-        XCTAssertEqual(controller.screens.map(\.frame), NSScreen.screens.map(\.frame))
+        XCTAssertEqual(Set(controller.screens.map { "\($0.frame)" }), Set(NSScreen.screens.map { "\($0.frame)" }))
         XCTAssertNil(controller.card)
         let window = try XCTUnwrap(controller.screens.first)
         XCTAssertGreaterThan(window.level.rawValue, NSWindow.Level.mainMenu.rawValue, "It covers the menu bar")
@@ -203,6 +203,32 @@ final class BreakHoldTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
     }
 
+    /// Only the screen you used last has words. With one screen this still checks the order and the free choice.
+    @MainActor func testOtherScreensShowWhatYouChose() async throws {
+        _ = NSApplication.shared
+        let preferences = Preferences()
+        let (corner, others) = (preferences.corner, preferences.otherScreens)
+        defer { preferences.corner = corner; preferences.otherScreens = others }
+        preferences.corner = false
+        engine.backToDesk()
+        let controller = BreakAlertController(engine: engine, preferences: preferences, hold: hold)
+        let active = try XCTUnwrap(NSScreen.screens.last)
+        controller.activeScreen = { active }
+        for look in OtherScreens.allCases {
+            preferences.otherScreens = look
+            engine.takeBreak()
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertEqual(controller.screens.first?.frame, active.frame)
+            XCTAssertEqual(controller.screens.count, look == .free ? 1 : NSScreen.screens.count)
+            for (i, screen) in controller.screens.enumerated() {
+                XCTAssertEqual(Screen.element("Skip break", in: screen) != nil, i == 0 || look == .same, "\(look), screen \(i)")
+            }
+            engine.backToDesk()
+            try await Task.sleep(nanoseconds: 100_000_000)
+            XCTAssertTrue(controller.screens.isEmpty)
+        }
+    }
+
     @MainActor func testCallAndCornerStyleLeaveTheScreensFree() async throws {
         _ = NSApplication.shared
         let preferences = Preferences()
@@ -229,17 +255,87 @@ final class BreakHoldTests: XCTestCase {
         XCTAssertNil(controller.card)
     }
 
-    func testThreeCuesInOrderOneAMinute() {
-        let titles = (0..<7).map { BreakCue.at(elapsed: $0 * 60 + 30).title }
-        XCTAssertEqual(titles, ["Take a short walk", "Look far away", "Have some water",
-                                "Take a short walk", "Look far away", "Have some water", "Take a short walk"])
-        XCTAssertEqual(BreakCue.all.map(\.line), ["To the kitchen and back is enough",
-                                                  "Find the most distant thing outside the window",
-                                                  "Fill your glass on the way back"])
-        XCTAssertEqual(BreakCue.at(elapsed: 0).title, "Take a short walk")
-        XCTAssertEqual(BreakCue.at(elapsed: 59).title, "Take a short walk")
-        XCTAssertEqual(BreakCue.at(elapsed: 60).title, "Look far away")
-        XCTAssertEqual(BreakCue.at(elapsed: -5).title, "Take a short walk")
+    /// The whole way in the real windows: card, break by itself, snooze on the break screen, new position.
+    @MainActor func testCardThenBreakThenSnoozeThenPosition() async throws {
+        _ = NSApplication.shared
+        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("usual.json"))
+        engine.now = { [unowned self] in self.date }
+        engine.restoreState()
+        engine.updateRhythm(enabled: true)
+        hold = BreakHold(engine: engine)
+        hold.clock = { [unowned self] in self.uptime }
+        hold.pointerIsDown = { [unowned self] in self.pressed }
+        let preferences = Preferences()
+        let corner = preferences.corner
+        defer { preferences.corner = corner }
+        preferences.corner = false
+        let controller = BreakAlertController(engine: engine, preferences: preferences, hold: hold)
+        func pass(_ seconds: Double, idle: Double = 0) async throws {
+            date.addTimeInterval(seconds)
+            engine.tick(idle: idle)
+            try await Task.sleep(nanoseconds: 450_000_000)
+        }
+        try await pass(2940)
+        let card = try XCTUnwrap(controller.card)
+        XCTAssertNotNil(Screen.element("Break coming up", in: card))
+        let ten = try XCTUnwrap(Screen.element("Snooze for 10 minutes", in: card)).center
+        try Screen.click(ten, in: card)
+        XCTAssertFalse(engine.snoozed, "A click is not enough")
+        try await pass(60)
+        XCTAssertNil(controller.card)
+        XCTAssertEqual(controller.screens.count, NSScreen.screens.count)
+        let screen = try XCTUnwrap(controller.screens.first)
+        XCTAssertNotNil(Screen.element("Take a short walk", in: screen))
+        XCTAssertNil(Screen.element("Undo break", in: screen))
+        let five = try XCTUnwrap(Screen.element("Snooze for 5 minutes", in: screen)).center
+        try Screen.mouse(.leftMouseDown, five, in: screen)
+        wait(2.1)
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertTrue(engine.snoozed)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(controller.screens.isEmpty)
+        try await pass(240)
+        try await pass(60)
+        try await pass(301, idle: 301)
+        XCTAssertNotNil(Screen.element("Stand up next", in: try XCTUnwrap(controller.screens.first)))
+        try await pass(1)
+        XCTAssertTrue(controller.screens.isEmpty)
+        let position = try XCTUnwrap(controller.card)
+        XCTAssertNotNil(Screen.element("Now stand up", in: position))
+        try Screen.click(try XCTUnwrap(Screen.element("Done", in: position)).center, in: position)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(controller.card)
+        XCTAssertEqual(engine.posture, .standing)
+    }
+
+    func testSnoozeNeedsTwoSecondsAndItsOwnButton() {
+        engine.backToDesk()
+        hold.begin(.pointer, .snooze(10))
+        XCTAssertFalse(hold.isHeld, "Nothing to snooze yet")
+        date.addTimeInterval(1500)
+        engine.tick()
+        hold.begin(.pointer, .skip)
+        XCTAssertFalse(hold.isHeld, "No break to skip")
+        hold.begin(.pointer, .snooze(10))
+        XCTAssertTrue(hold.holds(.snooze(10)))
+        XCTAssertFalse(hold.holds(.snooze(5)))
+        XCTAssertTrue(engine.isBeingSnoozed())
+        wait(1.8)
+        XCTAssertTrue(engine.isBreakDue)
+        wait(0.3)
+        XCTAssertEqual(engine.currentSeconds, 600)
+        XCTAssertFalse(engine.isBeingSnoozed())
+    }
+
+    func testHoldTimesFollowTheSettings() {
+        var settings = engine.settings
+        settings.skipHold = 5
+        engine.apply(settings)
+        hold.begin(.pointer)
+        wait(4.8)
+        XCTAssertEqual(engine.state, .away)
+        wait(0.3)
+        XCTAssertEqual(engine.state, .desk)
     }
 
     func testHangGuardActsOnlyWhenTheMainThreadStops() {

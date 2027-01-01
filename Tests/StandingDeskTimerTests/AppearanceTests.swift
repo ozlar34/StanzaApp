@@ -9,11 +9,11 @@ final class AppearanceTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: temporary) }
 
-    private func timer(_ elapsed: Double = 0, rhythm: Bool = false) -> TimerEngine {
-        let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent(UUID().uuidString))
+    private func timer(_ elapsed: Double = 0, rhythm: Bool = false, settings: TimerSettings = .patient) -> TimerEngine {
+        let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent(UUID().uuidString), settings: settings)
         engine.now = { [unowned self] in self.now }
         engine.restoreState()
-        if rhythm { engine.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true) }
+        if rhythm { engine.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true, longBreakAfter: 2) }
         now.addTimeInterval(elapsed)
         engine.tick()
         return engine
@@ -58,22 +58,32 @@ final class AppearanceTests: XCTestCase {
             model.compact = compact
             var log: [String] = []
             func logged(_ entry: String) -> () -> Bool { { defer { log = [] }; return log == [entry] } }
-            let actions = CardActions(start: { log.append("start") }, snooze: { log.append("snooze \($0)") },
+            let actions = CardActions(start: { log.append("start") },
                                       length: { log.append("length \($0)") }, close: { log.append("close") },
-                                      undo: { log.append("undo") }, toggleSkip: { log.append("skip") })
-            let hold = BreakHold(allowed: { true }, done: {})
+                                      undo: { log.append("undo") }, toggleSkip: { log.append("skip") },
+                                      keepPosture: { log.append("keep") }, closePosture: { log.append("done") })
+            let hold = BreakHold(allowed: { _ in true }, done: { _ in })
             var panel = try await show(CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
             XCTAssertEqual(panel.frame.width, (compact ? CardView.cornerWidth : CardView.width) + 2 * Glass.shadowRoom)
             try await click("Start break", in: panel, logged("start"))
-            for minutes in [5, 10, 15] { try await click("Snooze for \(minutes) minutes", in: panel, logged("snooze \(minutes)")) }
+            hold.pointerIsDown = { true }
+            try await checkHold([5, 10, 15], hold, panel)
+            XCTAssertEqual(log, [], "One click never snoozes")
             // The × is only there while the pointer is on the card.
             XCTAssertFalse(model.pointed)
-            try Screen.enter(panel)
+            // Behind the lock screen no window hears the pointer.
+            if Screen.isLocked { model.pointed = true } else { try Screen.enter(panel) }
             try await Task.sleep(nanoseconds: 300_000_000)
             XCTAssertTrue(model.pointed)
-            try await click("Close reminder", in: panel, logged("close"))
+            try await click("Hide card", in: panel, logged("close"))
             model.pointed = false
             try await Task.sleep(nanoseconds: 300_000_000)
+            panel.orderOut(nil)
+
+            model.kind = .posture
+            panel = try await show(CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
+            try await click("Done", in: panel, logged("done"))
+            try await click("Stay sitting", in: panel, logged("keep"))
             panel.orderOut(nil)
 
             model.kind = .onBreak
@@ -91,7 +101,6 @@ final class AppearanceTests: XCTestCase {
             try await click("Undo break", in: panel, logged("undo"))
             try await click("Stay sitting", in: panel, logged("skip"))
             for minutes in [2, 5, 15] { try await click("Break for \(minutes) minutes", in: panel, logged("length \(minutes)")) }
-            hold.pointerIsDown = { true }
             let skip = try XCTUnwrap(Screen.element("Skip break", in: panel))
             for part in [0.5, 0.04, 0.96] {
                 let point = NSPoint(x: skip.frame.minX + skip.frame.width * part, y: skip.center.y)
@@ -100,8 +109,26 @@ final class AppearanceTests: XCTestCase {
                 try Screen.mouse(.leftMouseUp, point, in: panel)
                 XCTAssertFalse(hold.isHeld)
             }
+            model.canUndoBreak = false
+            model.canSnooze = true
+            try await Task.sleep(nanoseconds: 150_000_000)
+            try await checkHold([5, 10, 15], hold, panel)
             XCTAssertEqual(log, [])
             panel.orderOut(nil)
+        }
+    }
+
+    /// Every snooze time starts its own hold over its whole width, and ends it when you let go.
+    @MainActor private func checkHold(_ minutes: [Int], _ hold: BreakHold, _ panel: NSWindow, line: UInt = #line) async throws {
+        for value in minutes {
+            let pill = try XCTUnwrap(Screen.element("Snooze for \(value) minutes", in: panel), line: line)
+            for part in [0.5, 0.08, 0.92] {
+                let point = NSPoint(x: pill.frame.minX + pill.frame.width * part, y: pill.center.y)
+                try Screen.mouse(.leftMouseDown, point, in: panel)
+                XCTAssertTrue(hold.holds(.snooze(value)), "\(value) at \(part)", line: line)
+                try Screen.mouse(.leftMouseUp, point, in: panel)
+                XCTAssertFalse(hold.isHeld, line: line)
+            }
         }
     }
 
@@ -138,13 +165,14 @@ final class AppearanceTests: XCTestCase {
 
         let due = timer(1600)
         due.dismiss()
-        panel = try await open(due)
+        let dueHold = BreakHold(engine: due)
+        dueHold.pointerIsDown = { true }
+        panel = try await open(due, dueHold)
         func again() { due.restartTimer(); now.addTimeInterval(1600); due.tick(); due.dismiss() }
-        for minutes in [5, 10, 15] {
-            try await check("Snooze for \(minutes) minutes", due, panel, reset: again) { due.snoozed && due.intervalSeconds == minutes * 60 }
-        }
+        try await checkHold([5, 10, 15], dueHold, panel)
+        XCTAssertFalse(due.snoozed, "One click never snoozes")
         try await check("Start break", due, panel, reset: { due.backToDesk(); again() }) { due.state == .away }
-        try await check("Restart 25", due, panel, reset: again) { due.currentSeconds == 1500 }
+        try await check("Restart", due, panel, reset: again) { due.currentSeconds == 1500 }
         panel.orderOut(nil)
 
         let early = timer(300, rhythm: true)
@@ -177,7 +205,7 @@ final class AppearanceTests: XCTestCase {
         preferences.page = .welcome
         panel = try await open(desk)
         try await check("Use defaults", desk, panel, reset: { preferences.page = .welcome }) { preferences.page == .timer }
-        try await check("Choose reminder", desk, panel, reset: { preferences.page = .welcome }) { preferences.page == .setup }
+        try await check("Choose how it looks", desk, panel, reset: { preferences.page = .welcome }) { preferences.page == .setup }
         preferences.page = .setup
         try await Task.sleep(nanoseconds: 200_000_000)
         try await check("Back", desk, panel, reset: { preferences.page = .setup }) { preferences.page == .welcome }
@@ -302,7 +330,7 @@ final class AppearanceTests: XCTestCase {
         let early = timer(900)
         early.takeBreak()
         let rows: [[(TimerEngine, Preferences)]] = [
-            [(timer(378), desk), (timer(1690), desk), (closed, desk), (snoozed, desk), (timer(378, rhythm: true), desk)],
+            [(timer(378), desk), (timer(1690), desk), (closed, desk), (snoozed, desk), (timer(378, rhythm: true), desk), (timer(2960, settings: TimerSettings()), desk)],
             [(onBreak(1500, 92, rhythm: true), desk), (onBreak(0, 92), desk), (onBreak(1500, 371, rhythm: true), desk), (onBreak(0, 371), desk), (early, desk)],
             [(paused, desk), (until, desk), (call, desk), (timer(378), notice), (timer(1690), notice)],
             [(timer(378), welcome), (timer(378), setup)]
@@ -325,15 +353,42 @@ final class AppearanceTests: XCTestCase {
             }
             try render(settings.environment(\.colorScheme, scheme), "settings-" + name)
         }
+        let hold = BreakHold(allowed: { _ in true }, done: { _ in })
+        for scheme in [ColorScheme.light, .dark] {
+            func card(_ kind: CardModel.Kind, _ compact: Bool, _ change: (CardModel) -> Void) -> some View {
+                let model = CardModel()
+                model.kind = kind
+                model.compact = compact
+                model.until = now.addingTimeInterval(3000)
+                change(model)
+                return CardView(model: model, hold: hold, actions: CardActions()).padding(Glass.shadowRoom)
+            }
+            let cards = HStack(spacing: 0) {
+                ForEach([false, true], id: \.self) { compact in
+                    VStack(spacing: 0) {
+                        card(.reminder, compact) { $0.seconds = 42; $0.postureAfterBreak = .standing }
+                        card(.reminder, compact) { $0.seconds = 42; $0.nextBreakMinutes = 15; $0.pointed = true }
+                        card(.reminder, compact) { $0.seconds = -60 }
+                        card(.posture, compact) { _ in }
+                    }
+                }
+                card(.onBreak, true) { $0.seconds = 288; $0.total = 300; $0.canSnooze = true }
+            }
+            try render(cards.background(Color(hex: 0x8FA9D6)).environment(\.colorScheme, scheme), "cards-" + (scheme == .light ? "light" : "dark"))
+        }
+        for look in [OtherScreens.gradient, .black, .dim] {
+            try render(QuietScreen(look: look, size: CGSize(width: 540, height: 300)), "other-" + look.rawValue)
+        }
         let model = CardModel()
         model.kind = .onBreak
         model.total = 300
         model.wallClock = "14:20"
         for (name, seconds) in [("walk", 288), ("far", 200), ("over", 0)] {
             model.seconds = seconds
-            model.cue = .at(elapsed: 300 - seconds)
+            model.cue = BreakCue.all[name == "far" ? 1 : 0]
+            model.canSnooze = name == "walk"
             for (shape, size) in [("wide", CGSize(width: 1720, height: 720)), ("tall", CGSize(width: 540, height: 960))] {
-                try render(BreakScreen(model: model, hold: BreakHold(allowed: { true }, done: {}), size: size, actions: CardActions()),
+                try render(BreakScreen(model: model, hold: BreakHold(allowed: { _ in true }, done: { _ in }), size: size, actions: CardActions()),
                            "break-\(name)-\(shape)")
             }
         }

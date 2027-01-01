@@ -20,7 +20,7 @@ struct MenuBarIcon: Equatable {
 
     init(engine: TimerEngine) {
         let away = engine.activeMode == .away
-        let total = away ? engine.intervalSeconds : TimerEngine.deskDuration
+        let total = away ? engine.intervalSeconds : engine.deskSeconds
         let fraction = engine.isOvertime ? 1 : Double(engine.currentSeconds) / Double(max(1, total))
         switch engine.pauseReason {
         case .meeting: self.init(.call)

@@ -34,7 +34,11 @@ function keyState(saved, unixSeconds) {
   const deadline = saved.deadline ?? saved.savedAt + saved.currentSeconds;
   if (!Number.isFinite(deadline)) return OFF;
   const secondsLeft = Math.ceil(deadline - now);
-  return Number.isSafeInteger(secondsLeft) ? { mode, secondsLeft, total } : OFF;
+  if (!Number.isSafeInteger(secondsLeft)) return OFF;
+  const view = { mode, secondsLeft, total };
+  // How long "Hold to skip" takes. Versions before January 2027 did not save it.
+  if (mode === "away" && Number.isInteger(saved.skipHoldSeconds) && saved.skipHoldSeconds > 0) view.hold = saved.skipHoldSeconds;
+  return view;
 }
 
 // Look again just after the shown second ends, so the key counts evenly with one

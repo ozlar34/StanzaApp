@@ -49,14 +49,14 @@ struct MenuView: View {
             Spacer(minLength: 0)
             Badge(size: preferences.notice == nil ? 84 : 60)
             Spacer(minLength: 0)
-            title("Move every 25 minutes")
-            Text("Stanza reminds you to take a short break, and covers your screens while you are away.")
+            title("Move every \(engine.settings.work) minutes")
+            Text("Stanza tells you one minute before, then starts a short break on your screen.")
                 .font(.system(size: 13.5)).foregroundStyle(theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let notice = preferences.notice { NoticeBar(notice: notice, preferences: preferences) }
-            Button("Choose reminder") { preferences.page = .setup }
+            Button("Choose how it looks") { preferences.page = .setup }
                 .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
                 .keyboardShortcut(.defaultAction)
             Button("Use defaults") { preferences.page = .timer }
@@ -72,7 +72,9 @@ struct MenuView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private var total: Int { away ? engine.intervalSeconds : TimerEngine.deskDuration }
+    private var total: Int { away ? engine.intervalSeconds : engine.deskSeconds }
+    /// The card is up, or the time is over: the panel offers the same.
+    private var asks: Bool { engine.breakIsNear }
 
     private var timer: some View {
         VStack(spacing: 0) {
@@ -80,7 +82,8 @@ struct MenuView: View {
             ZStack { caption.id(engine.caption).transition(.opacity) }
                 .animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.16), value: engine.caption)
             Spacer(minLength: 4)
-            RingClock(seconds: engine.currentSeconds, total: total, onBreak: away, theme: theme, size: ringSize, paused: paused)
+            RingClock(seconds: engine.currentSeconds, total: total, onBreak: away, theme: theme, size: ringSize, paused: paused,
+                      words: paused ? "" : engine.ringWords)
             Spacer(minLength: 4)
             detail
             if let notice = preferences.notice { NoticeBar(notice: notice, preferences: preferences).padding(.bottom, 8) }
@@ -89,13 +92,13 @@ struct MenuView: View {
     }
 
     private var ringSize: CGFloat {
-        if preferences.notice != nil { return engine.isBreakDue ? 110 : 136 }
-        return !paused && engine.isBreakDue ? 158 : 183
+        if preferences.notice != nil { return asks ? 100 : 136 }
+        return asks ? 146 : 183
     }
 
     /// One quiet line above the clock. It gets louder only when it asks for something.
     private var caption: some View {
-        let loud = engine.isOvertime && !paused
+        let loud = (engine.isOvertime || asks) && !paused
         return HStack(spacing: 5) {
             if !paused && away && engine.isLongBreak && !engine.isOvertime { TomatoMark(size: 13) }
             if !paused && !away && !loud && engine.rhythmCaption != nil { engine.posture.icon.image(side: 13) }
@@ -113,16 +116,12 @@ struct MenuView: View {
     private var clockCaption: String {
         // The line under the clock already says which posture comes next.
         if !paused && away && engine.isOvertime && engine.pendingPosture != nil { return "Break complete" }
-        if paused || engine.isOvertime { return engine.caption }
+        if paused || engine.isOvertime || asks { return engine.caption }
         if away { return TimerEngine.until(engine.isLongBreak ? "Long break" : "Break", engine.deadline) }
-        if let rhythmLabel = engine.rhythmCaption {
-            if let end = engine.deadline {
-                return rhythmLabel + " · " + end.formatted(date: .omitted, time: .shortened)
-            }
-            return rhythmLabel
-        }
-        let label = engine.snoozed ? "Reminder" : (engine.rhythm.nextBreakIsLong ? "Long break" : "Break")
-        return TimerEngine.until(label, engine.deadline, "at")
+        // The ring says what the time counts to. Here is when that is.
+        if engine.snoozed { return TimerEngine.until("Snoozed", engine.deadline) }
+        if let rhythmLabel = engine.rhythmCaption { return TimerEngine.until(rhythmLabel, engine.deadline) }
+        return TimerEngine.until(engine.rhythm.nextBreakIsLong ? "Long break" : "Break", engine.deadline, "at")
     }
 
     /// The line between the clock and the buttons. Without it the clock stands in the middle.
@@ -147,15 +146,16 @@ struct MenuView: View {
         return VStack(spacing: 8) {
             if paused {
                 resumeAction.buttonStyle(main)
-            } else if engine.isBreakDue {
+            } else if asks {
                 HStack(spacing: 8) {
                     breakAction.buttonStyle(main)
                     if engine.reminderDismissed {
-                        Button("Restart 25", action: engine.restartTimer).buttonStyle(quiet)
-                            .help("Start a new 25-minute interval")
+                        Button("Restart", action: engine.restartTimer).buttonStyle(quiet)
+                            .help("Start a new \(engine.settings.work)-minute session")
                     }
                 }
-                SnoozePills(theme: theme, height: 36) { engine.snooze(minutes: $0) }
+                SnoozeLabel(hold: hold, color: theme.muted, size: 12)
+                SnoozePills(hold: hold, minutes: engine.settings.snoozes, ink: theme.ink)
             } else if away && engine.isOvertime {
                 Button("Back to desk") { engine.backToDesk() }.buttonStyle(main).help("Back to desk (⌘1)")
             } else if away {
@@ -197,7 +197,7 @@ struct MenuView: View {
 
     private var breakAction: some View {
         Button("Start break", action: engine.takeBreak)
-            .help("Start a 5-minute break (⌘1). You can then make it 2 or 15.")
+            .help("Start a break (⌘1). You can then change its length.")
     }
 }
 
@@ -262,7 +262,7 @@ private struct ReminderSetup: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Choose your reminder")
+            Text("How should a break look?")
                 .font(.system(size: 18, weight: .semibold)).tracking(-0.3)
                 .accessibilityAddTraits(.isHeader)
             Text("You can change this later in Settings.")
@@ -270,7 +270,7 @@ private struct ReminderSetup: View {
             Spacer(minLength: 0)
             StyleChoice(corner: $corner)
             Spacer(minLength: 0)
-            Toggle("Launch at login", isOn: $login).toggleStyle(.checkbox).font(.system(size: 13))
+            Toggle("Open Stanza when you log in", isOn: $login).toggleStyle(.checkbox).font(.system(size: 13))
             Spacer(minLength: 0)
             Button("Get started") {
                 preferences.chooseCorner(corner, cardVisible: cardVisible)
@@ -286,7 +286,7 @@ private struct ReminderSetup: View {
     }
 }
 
-/// Two small pictures: what covers your screens and what does not.
+/// Two small pictures: what covers your screen and what does not.
 struct StyleChoice: View {
     @Binding var corner: Bool
     var height: CGFloat = 70

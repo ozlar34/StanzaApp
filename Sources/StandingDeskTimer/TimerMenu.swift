@@ -17,9 +17,7 @@ final class TimerMenu {
     /// Everything that changes the clock, without opening the panel.
     func quick() -> NSMenu {
         let menu = NSMenu()
-        for command in PanelCommand.available(for: engine) {
-            if command.key == "5" { menu.addItem(snoozes()) } else { menu.addItem(item(command.title, command.perform)) }
-        }
+        for command in PanelCommand.available(for: engine) { menu.addItem(item(command.title, command.perform)) }
         clockItems(menu)
         menu.addItem(.separator())
         menu.addItem(item("Open Stanza", openPanel))
@@ -49,17 +47,7 @@ final class TimerMenu {
             pause.submenu = pauses
             menu.addItem(pause)
         }
-        menu.addItem(item(engine.activeMode == .away ? "Restart break" : "Restart 25 min", engine.restartTimer))
-    }
-
-    private func snoozes() -> NSMenuItem {
-        let menu = NSMenu()
-        for minutes in TimerEngine.snoozeMinutes {
-            menu.addItem(item("\(minutes) minutes") { [engine] in engine.snooze(minutes: minutes) })
-        }
-        let snooze = NSMenuItem(title: "Snooze for…", action: nil, keyEquivalent: "")
-        snooze.submenu = menu
-        return snooze
+        menu.addItem(item(engine.activeMode == .away ? "Restart break" : "Restart timer", engine.restartTimer))
     }
 
     private func endItems(_ menu: NSMenu, keys: Bool) {

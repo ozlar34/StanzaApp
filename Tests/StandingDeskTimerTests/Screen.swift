@@ -19,6 +19,10 @@ enum Screen {
         }
     }
 
+    static var isLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
     @MainActor static func elements(in window: NSWindow) -> [Element] {
         // SwiftUI builds the tree only when a program such as VoiceOver asks for it.
         let wanted = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")

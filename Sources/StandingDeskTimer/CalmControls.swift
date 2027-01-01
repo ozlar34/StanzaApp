@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// The clock of the panel: a thin ring with the time inside. A full ring is 25
-/// minutes at the desk or the whole break. It is drawn again only when the
+/// The clock of the panel: a thin ring with the time inside. A full ring is
+/// one desk session or the whole break. It is drawn again only when the
 /// second changes and never animates.
 struct RingClock: View {
     let seconds: Int
-    var total = TimerEngine.deskDuration
+    let total: Int
     let onBreak: Bool
     let theme: Theme
     var size: CGFloat = 178
     var paused = false
+    /// What the time counts to.
+    var words = ""
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var done: Bool { onBreak && seconds <= 0 }
@@ -31,18 +33,24 @@ struct RingClock: View {
                 Image(systemName: "checkmark").font(.system(size: size * 0.27, weight: .semibold))
                     .foregroundStyle(paused ? AnyShapeStyle(theme.muted) : AnyShapeStyle(theme.ring(onBreak: true, strong: contrast == .increased)))
             } else {
-                Text(time)
-                    .font(.system(size: size * 0.24, weight: .semibold)).tracking(-0.8).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .foregroundStyle(paused ? theme.muted : theme.ink)
-                    .frame(width: size * 0.78)
+                VStack(spacing: 0) {
+                    Text(time)
+                        .font(.system(size: size * 0.24, weight: .semibold)).tracking(-0.8).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .foregroundStyle(paused ? theme.muted : theme.ink)
+                    if !words.isEmpty {
+                        Text(words).font(.system(size: max(10.5, size * 0.064), weight: .medium))
+                            .foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
+                .frame(width: size * 0.78)
             }
         }
         .frame(width: size - width, height: size - width)
         .padding(width / 2)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(TimerEngine.spokenTime(seconds) + (paused ? " remaining" : ""))
+        .accessibilityLabel(TimerEngine.spokenTime(seconds) + (words.isEmpty ? "" : " " + words))
     }
 }
 
@@ -118,43 +126,61 @@ struct CalmButton: ButtonStyle {
     }
 }
 
-/// The snooze times as pills. The minute mark (′) stands for the word; VoiceOver
-/// and the tooltip say it in full.
+/// The snooze times as pills that need to be held. The minute mark (′) stands for
+/// the word; VoiceOver and the tooltip say it in full.
 struct SnoozePills: View {
-    let theme: Theme
+    @ObservedObject var hold: BreakHold
+    let minutes: [Int]
+    let ink: Color
     var height: CGFloat = 34
-    let action: (Int) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(TimerEngine.snoozeMinutes, id: \.self) { value in
-                Button { action(value) } label: { Text("\(value)′").monospacedDigit() }
-                    .buttonStyle(CalmButton(theme: theme, kind: .outline, wide: true, height: height))
-                    .accessibilityLabel("Snooze for \(value) minutes")
-                    .help("Snooze for \(value) minutes")
-            }
+            ForEach(minutes, id: \.self) { HoldButton(hold: hold, ink: ink, action: .snooze($0), width: nil, height: height) }
         }
     }
 }
 
-/// 2′, 5′ or 15′ for this break, in one capsule. Shorter lengths that already passed are dimmed.
+/// The words beside or above the pills. They answer a hold, and a click that was too short.
+struct SnoozeLabel: View {
+    @ObservedObject var hold: BreakHold
+    let color: Color
+    var size: CGFloat = 12.5
+
+    var body: some View {
+        // Both are always there, so the pills keep their place.
+        ZStack(alignment: .leading) {
+            Text("Hold to snooze").opacity(hold.isSnoozing ? 0 : 1)
+            Text("Keep holding…").opacity(hold.isSnoozing ? 1 : 0)
+        }
+        .font(.system(size: size, weight: .medium)).foregroundStyle(color).lineLimit(1).fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
+/// The length of this break, in one capsule. Shorter lengths that already passed are dimmed.
 struct BreakLength: View {
     @ObservedObject var model: CardModel
     let ink: Color
     var scale: CGFloat = 1
+    var labelled = true
     let action: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(TimerEngine.breakMinutes, id: \.self) { value in
+            if labelled {
+                Text("Length").font(.system(size: 12.5 * scale, weight: .medium)).foregroundStyle(ink.opacity(0.7))
+                    .fixedSize().padding(.leading, 9 * scale).padding(.trailing, 5 * scale).accessibilityHidden(true)
+            }
+            ForEach(model.breakLengths, id: \.self) { value in
                 let chosen = value * 60 == model.total
                 let allowed = chosen || model.seconds + value * 60 - model.total > 0
                 Button { action(value) } label: {
                     Text("\(value)′").monospacedDigit()
                         .font(.system(size: 14 * scale, weight: .semibold))
                         .foregroundStyle(ink.opacity(chosen ? 1 : allowed ? 0.66 : 0.25))
-                        .frame(width: 42 * scale, height: 30 * scale)
+                        .frame(width: 38 * scale, height: 30 * scale)
                         .background(Capsule().fill(ink.opacity(chosen ? (scheme == .dark ? 0.2 : 0.12) : 0)))
                         .contentShape(Capsule())
                 }
@@ -171,10 +197,11 @@ struct BreakLength: View {
     }
 }
 
-/// "Hold to skip". Orange fills the button while it is held and drains when you let go.
+/// "Hold to skip", or one snooze time. Orange fills the button while it is held and drains when you let go.
 struct HoldButton: View {
     @ObservedObject var hold: BreakHold
     let ink: Color
+    var action = BreakHold.Action.skip
     var scale: CGFloat = 1
     /// Fixed, so the button keeps its size when the words change.
     var width: CGFloat? = 164
@@ -182,8 +209,29 @@ struct HoldButton: View {
     @State private var fill: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
 
+    private var held: Bool { hold.holds(action) }
+    private var words: String {
+        switch action {
+        case .skip: return held ? "Keep holding…" : "Hold to skip"
+        case .snooze(let minutes): return "\(minutes)′"
+        }
+    }
+    private var spoken: String {
+        switch action {
+        case .skip: return held ? "Keep the break" : "Skip break"
+        case .snooze(let minutes): return held ? "Do not snooze" : "Snooze for \(minutes) minutes"
+        }
+    }
+    private var help: String {
+        let seconds = Int(hold.seconds(action)), time = "Hold for \(seconds) second\(seconds == 1 ? "" : "s") "
+        switch action {
+        case .skip: return time + "to end the break"
+        case .snooze(let minutes): return time + "to get \(minutes) more minutes"
+        }
+    }
+
     var body: some View {
-        Text(hold.isHeld ? "Keep holding…" : "Hold to skip")
+        Text(words)
             .font(.system(size: 14 * scale, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(fill > 0 ? .white : ink)
@@ -196,16 +244,16 @@ struct HoldButton: View {
             .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(LinearGradient(colors: [ink.opacity(scheme == .dark ? 0.34 : 0.14), ink.opacity(0.08)],
                                                           startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
-            .onChange(of: hold.isHeld) { held in
-                withAnimation(held ? .linear(duration: BreakHold.seconds) : .easeOut(duration: BreakHold.drain)) { fill = held ? 1 : 0 }
+            .onChange(of: held) { held in
+                withAnimation(held ? .linear(duration: hold.seconds(action)) : .easeOut(duration: BreakHold.drain)) { fill = held ? 1 : 0 }
             }
-            .overlay(HoldArea(hold: hold))
-            .help("Hold for 3 seconds to end the break")
+            .overlay(HoldArea(hold: hold, action: action))
+            .help(help)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(hold.isHeld ? "Keep the break" : "Skip break")
-            .accessibilityHint("Takes three seconds")
+            .accessibilityLabel(spoken)
+            .accessibilityHint(help)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { hold.isHeld ? hold.end(.assist) : hold.begin(.assist) }
+            .accessibilityAction { held ? hold.end(.assist) : hold.begin(.assist, action) }
     }
 }
 
@@ -225,26 +273,33 @@ private struct LeadingPart: Shape {
 /// The mouse part of the hold. A plain view hears every press and release, also in a window without focus.
 private struct HoldArea: NSViewRepresentable {
     let hold: BreakHold
+    let action: BreakHold.Action
 
     final class Area: NSView {
         var hold: BreakHold?
+        var action = BreakHold.Action.skip
+        /// This button began the hold, so only this one may end it.
+        private func letGo() { if hold?.holds(action) == true { hold?.end(.pointer) } }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
-        override func mouseDown(with event: NSEvent) { hold?.begin(.pointer) }
-        override func mouseUp(with event: NSEvent) { hold?.end(.pointer) }
+        override func mouseDown(with event: NSEvent) { hold?.begin(.pointer, action) }
+        override func mouseUp(with event: NSEvent) { letGo() }
         override func viewWillMove(toWindow new: NSWindow?) {
-            if new == nil { hold?.end(.pointer) }
+            if new == nil { letGo() }
         }
         override func isAccessibilityElement() -> Bool { false }
     }
 
     func makeNSView(context: Context) -> Area {
         let area = Area()
-        area.hold = hold
+        updateNSView(area, context: context)
         return area
     }
 
-    func updateNSView(_ area: Area, context: Context) { area.hold = hold }
+    func updateNSView(_ area: Area, context: Context) {
+        area.hold = hold
+        area.action = action
+    }
 }
 
 /// "Stand up next", with a way to stay in this position once.

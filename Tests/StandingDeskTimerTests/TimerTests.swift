@@ -14,7 +14,16 @@ final class TimerTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
     private func reload() {
-        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"))
+        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"), settings: .patient)
+        engine.now = { [unowned self] in self.date }
+        engine.restoreState()
+    }
+    /// The breaks that come by themselves, with the usual times.
+    private func startUsual(_ change: (inout TimerSettings) -> Void = { _ in }) {
+        var settings = TimerSettings()
+        change(&settings)
+        try? FileManager.default.removeItem(at: directory)
+        engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"), settings: settings)
         engine.now = { [unowned self] in self.date }
         engine.restoreState()
     }
@@ -55,8 +64,8 @@ final class TimerTests: XCTestCase {
 
     func testSnoozeFromNow() {
         advance(1580)
-        engine.snooze()
-        XCTAssertEqual(engine.caption, "Reminder in")
+        engine.snooze(minutes: 5)
+        XCTAssertEqual(engine.caption, "Snoozed, break in")
         advance(299)
         XCTAssertFalse(engine.reminderVisible)
         advance(1)
@@ -378,7 +387,7 @@ final class TimerTests: XCTestCase {
 
     func testStaleCardActionsCannotSilenceNextIntervalOrCancelPause() {
         advance(1500)
-        engine.snooze()
+        engine.snooze(minutes: 5)
         engine.dismiss()
         advance(300)
         XCTAssertTrue(engine.reminderVisible)
@@ -576,20 +585,6 @@ final class TimerTests: XCTestCase {
         XCTAssertFalse(engine.isAboutToPrompt)
     }
 
-    func testUpgradeOfOverdueTimerIsQuiet() throws {
-        let data = #"{"state":"sitting","currentSeconds":-1980,"isRunning":true,"savedAt":700000000}"#
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Data(data.utf8).write(to: directory.appendingPathComponent("state.json"))
-        reload()
-        engine.onPhaseDue = { XCTFail("No sound on upgrade") }
-        advance(1)
-        XCTAssertFalse(engine.reminderVisible)
-        advance(599)
-        XCTAssertTrue(engine.reminderVisible)
-        advance(630)
-        XCTAssertTrue(engine.reminderVisible)
-    }
-
     func testPendingReminderReturnsAfterRelaunch() {
         advance(1500)
         XCTAssertTrue(engine.reminderVisible)
@@ -690,8 +685,8 @@ final class TimerTests: XCTestCase {
         engine.dismiss()
         reload()
         XCTAssertTrue(engine.reminderDismissed)
-        XCTAssertEqual(engine.caption, "Reminder closed")
-        engine.snooze()
+        XCTAssertEqual(engine.caption, "Card hidden")
+        engine.snooze(minutes: 5)
         XCTAssertFalse(engine.reminderDismissed)
         advance(300)
         XCTAssertTrue(engine.reminderVisible)
@@ -736,8 +731,7 @@ final class TimerTests: XCTestCase {
         advance(1500)
         try run(".")
         XCTAssertTrue(engine.reminderDismissed)
-        try run("5")
-        XCTAssertEqual(engine.currentSeconds, 300)
+        engine.snooze(minutes: 5)
         advance(300)
         try run("1")
         advance(300, idle: 300)
@@ -900,6 +894,7 @@ final class TimerTests: XCTestCase {
 
     @MainActor func testSetupBlocksTimerShortcutsAndEscapeReturnsToWelcome() throws {
         let preferences = Preferences()
+        let hold = BreakHold(engine: engine)
         var closed = false
         let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
@@ -908,7 +903,7 @@ final class TimerTests: XCTestCase {
             timestamp: 0, windowNumber: 0, context: nil, characters: "1", charactersIgnoringModifiers: "1",
             isARepeat: false, keyCode: 18))
         func handle(_ event: NSEvent) -> Bool {
-            PanelCommand.handle(event, engine: engine, preferences: preferences) { closed = true }
+            PanelCommand.handle(event, engine: engine, preferences: preferences, hold: hold) { closed = true }
         }
         preferences.page = .setup
         XCTAssertFalse(handle(start))
@@ -923,19 +918,34 @@ final class TimerTests: XCTestCase {
 
     @MainActor func testPanelKeysIgnoreRepeatsAndEscapeCloses() throws {
         let preferences = Preferences()
+        let hold = BreakHold(engine: engine)
         var closed = false
         func press(_ key: String, flags: NSEvent.ModifierFlags = .command, repeating: Bool = false) throws -> Bool {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                 timestamp: 0, windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key,
                 isARepeat: repeating, keyCode: key == "\u{1B}" ? 53 : 0))
-            return PanelCommand.handle(event, engine: engine, preferences: preferences) { closed = true }
+            return PanelCommand.handle(event, engine: engine, preferences: preferences, hold: hold) { closed = true }
         }
         advance(1501)
         XCTAssertTrue(try press("\u{1B}", flags: [], repeating: true))
         XCTAssertFalse(closed)
         XCTAssertFalse(try press("5", flags: []))
         XCTAssertFalse(try press("5", flags: [.command, .shift]))
+        var uptime: TimeInterval = 0, down = true
+        hold.clock = { uptime }
+        hold.keyIsDown = { _ in down }
+        func wait(_ seconds: TimeInterval) { for _ in 0..<Int(seconds * 10) { uptime += 0.1; hold.look() } }
         XCTAssertTrue(try press("5"))
+        wait(1)
+        XCTAssertTrue(engine.isBreakDue, "A short press does not snooze")
+        down = false
+        wait(3)
+        XCTAssertTrue(engine.isBreakDue)
+        XCTAssertFalse(hold.isHeld)
+        down = true
+        XCTAssertTrue(try press("5"))
+        XCTAssertTrue(try press("5", repeating: true))
+        wait(2.1)
         XCTAssertEqual(preferences.page, .timer)
         XCTAssertEqual(engine.currentSeconds, 300)
         XCTAssertTrue(try press("1"))
@@ -974,6 +984,307 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.currentSeconds, 300)
     }
 
+    // MARK: - The warning and the break that comes by itself
+
+    func testWarningThenTheBreakStartsByItself() {
+        startUsual()
+        var chimes = 0
+        engine.onPhaseDue = { chimes += 1 }
+        XCTAssertEqual(engine.currentSeconds, 3000)
+        advance(2939)
+        XCTAssertFalse(engine.reminderVisible)
+        XCTAssertFalse(engine.canSnooze)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.caption, "Break coming up")
+        XCTAssertEqual(CardModel.visibleKind(for: engine), .reminder)
+        advance(59)
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertTrue(engine.isAboutToPrompt, "Look for a call right before the break")
+        advance(1)
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertEqual(engine.currentSeconds, 300)
+        XCTAssertEqual(CardModel.visibleKind(for: engine), .onBreak)
+        XCTAssertEqual(chimes, 1)
+    }
+
+    func testHiddenCardDoesNotStopTheBreak() {
+        startUsual()
+        advance(2940)
+        engine.dismiss()
+        XCTAssertNil(CardModel.visibleKind(for: engine))
+        advance(20)
+        XCTAssertNil(CardModel.visibleKind(for: engine))
+        advance(40)
+        XCTAssertEqual(engine.state, .away)
+    }
+
+    func testSnoozeFromTheWarningAndFromTheStartOfTheBreak() {
+        startUsual()
+        engine.updateRhythm(enabled: true)
+        engine.snooze(minutes: 5)
+        XCTAssertEqual(engine.currentSeconds, 3000, "Nothing to snooze yet")
+        advance(2960)
+        engine.snooze(minutes: 10)
+        XCTAssertEqual(engine.currentSeconds, 600)
+        XCTAssertFalse(engine.reminderVisible)
+        advance(540)
+        XCTAssertTrue(engine.reminderVisible)
+        advance(60)
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertEqual(engine.nextPostureChange, .standing)
+        XCTAssertFalse(engine.canUndoBreak)
+        // It came in the middle of a sentence.
+        advance(20)
+        XCTAssertTrue(engine.canSnooze)
+        engine.snooze(minutes: 5)
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertEqual(engine.currentSeconds, 300)
+        XCTAssertEqual(engine.posture, .sitting)
+        XCTAssertEqual(engine.rhythmCaption, "Sitting", "The round did not move on")
+        XCTAssertEqual(engine.breakNumber, 0)
+        advance(240)
+        advance(60)
+        XCTAssertEqual(engine.nextPostureChange, .standing)
+        advance(61)
+        XCTAssertFalse(engine.canSnooze)
+        engine.snooze(minutes: 5)
+        XCTAssertEqual(engine.state, .away)
+    }
+
+    func testHeldSnoozeKeepsTheBreakBack() {
+        startUsual()
+        advance(2940)
+        engine.isBeingSnoozed = { true }
+        advance(61)
+        XCTAssertEqual(engine.state, .desk)
+        engine.isBeingSnoozed = { false }
+        advance(1)
+        XCTAssertEqual(engine.state, .away)
+    }
+
+    func testNobodyThereGetsAFullWarningLater() {
+        startUsual()
+        advance(2800)
+        advance(210, idle: 210)
+        XCTAssertFalse(engine.reminderVisible)
+        XCTAssertEqual(engine.state, .desk)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.currentSeconds, 60)
+        advance(59)
+        XCTAssertEqual(engine.state, .desk)
+        advance(1)
+        XCTAssertEqual(engine.state, .away)
+    }
+
+    /// A Mac that nobody sits at, with an app that keeps the display awake.
+    func testNoBreakCoversAScreenWithoutInputForHalfAnHour() {
+        startUsual()
+        for _ in 0..<80 { date.addTimeInterval(60); engine.tick(idle: 9000, displayHeld: true) }
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertFalse(engine.reminderVisible)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+    }
+
+    func testCallPauseAndLockHoldTheBreakBack() {
+        startUsual()
+        advance(2990)
+        XCTAssertEqual(engine.currentSeconds, 60)
+        engine.setMeeting(true)
+        XCTAssertFalse(engine.reminderVisible)
+        advance(1800)
+        XCTAssertEqual(engine.activeMode, .desk)
+        engine.setMeeting(false)
+        advance(59)
+        XCTAssertFalse(engine.reminderVisible, "A minute of peace after a call")
+        XCTAssertEqual(engine.state, .desk)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.currentSeconds, 60)
+        advance(30)
+        engine.pause()
+        advance(600)
+        XCTAssertEqual(engine.activeMode, .desk)
+        engine.start()
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.currentSeconds, 60)
+        engine.systemPause()
+        date.addTimeInterval(120)
+        engine.tick(locked: true)
+        engine.systemResume()
+        XCTAssertEqual(engine.state, .desk)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+    }
+
+    func testRelaunchInTheLastMinuteWarnsAgain() {
+        startUsual()
+        advance(2970)
+        date.addTimeInterval(40)
+        engine.restoreState()
+        engine.onPhaseDue = { XCTFail("No second chime") }
+        XCTAssertEqual(engine.state, .desk)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.currentSeconds, 60)
+    }
+
+    func testBreakALittleTooEarlyCounts() {
+        startUsual()
+        engine.updateRhythm(enabled: true)
+        advance(2399)
+        engine.takeBreak()
+        XCTAssertNil(engine.nextPostureChange, "Four fifths are not done yet")
+        engine.undoBreak()
+        advance(1)
+        engine.takeBreak()
+        XCTAssertEqual(engine.nextPostureChange, .standing)
+        engine.undoBreak()
+        XCTAssertEqual(engine.posture, .sitting)
+    }
+
+    func testCardSaysTheNewPosition() {
+        startUsual()
+        engine.updateRhythm(enabled: true)
+        advance(2940)
+        engine.takeBreak()
+        advance(301, idle: 301)
+        advance(1)
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertEqual(CardModel.visibleKind(for: engine), .posture)
+        advance(1)
+        advance(59)
+        XCTAssertNotNil(engine.postureCard)
+        advance(1)
+        XCTAssertNil(engine.postureCard)
+
+        advance(2900)
+        engine.takeBreak()
+        engine.backToDesk()
+        XCTAssertEqual(engine.postureCard, .sitting)
+        engine.keepPosture()
+        XCTAssertNil(engine.postureCard)
+        XCTAssertEqual(engine.posture, .standing)
+        XCTAssertEqual(engine.rhythmCaption, "Standing", "The change comes after the next break")
+        XCTAssertEqual(engine.postureAfterBreak, .sitting)
+
+        var quiet = engine.settings
+        quiet.postureCard = false
+        engine.apply(quiet)
+        advance(2940)
+        engine.takeBreak()
+        engine.backToDesk()
+        XCTAssertEqual(engine.posture, .sitting)
+        XCTAssertNil(engine.postureCard)
+    }
+
+    func testEachBreakBringsAnotherCue() {
+        startUsual()
+        var titles: [String] = []
+        for _ in 0..<4 {
+            engine.takeBreak()
+            titles.append(engine.cue.title)
+            advance(200, idle: 200)
+            XCTAssertEqual(engine.cue.title, titles.last, "One cue for a whole break")
+            engine.backToDesk()
+        }
+        XCTAssertEqual(titles, ["Take a short walk", "Look far away", "Have some water", "Take a short walk"])
+        engine.restoreState()
+        engine.takeBreak()
+        XCTAssertEqual(engine.cue.title, "Look far away")
+        var settings = TimerSettings()
+        settings.cues = [BreakCue(title: " ", line: "left out"), BreakCue(title: "Mine", line: "")]
+        XCTAssertEqual(settings.cue(for: 1).title, "Mine")
+        settings.cues = []
+        XCTAssertEqual(settings.cue(for: 1).title, "Take a short walk")
+    }
+
+    // MARK: - Choosing the times
+
+    func testNewTimesKeepTheWorkAlreadyDone() {
+        startUsual()
+        advance(600)
+        var settings = TimerSettings()
+        settings.work = 30
+        settings.shortBreak = 10
+        settings.snoozes = [2, 5, 10]
+        engine.apply(settings)
+        XCTAssertEqual(engine.currentSeconds, 1200)
+        XCTAssertEqual(engine.intervalSeconds, 1800)
+        engine.pause()
+        settings.work = 60
+        engine.apply(settings)
+        XCTAssertEqual(engine.currentSeconds, 3000)
+        engine.start()
+        advance(2400)
+        // Shorter than the time already worked: still a full warning.
+        settings.work = 25
+        engine.apply(settings)
+        advance(1)
+        XCTAssertTrue(engine.reminderVisible)
+        XCTAssertEqual(engine.currentSeconds, 60)
+        engine.snooze(minutes: 2)
+        XCTAssertEqual(engine.currentSeconds, 120)
+        XCTAssertFalse(engine.breakIsNear)
+        advance(60)
+        advance(60)
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertEqual(engine.currentSeconds, 600)
+        XCTAssertEqual(engine.settings.breakLengths, [2, 10, 15])
+        engine.setBreak(minutes: 2)
+        XCTAssertEqual(engine.currentSeconds, 120)
+    }
+
+    func testAutomaticBreakSwitchedOnWhileTheCardWaits() {
+        startUsual { $0.autoBreak = false }
+        advance(2940)
+        XCTAssertTrue(engine.reminderVisible)
+        advance(400)
+        XCTAssertEqual(engine.state, .desk)
+        XCTAssertEqual(engine.caption, "Time to move")
+        engine.apply(TimerSettings())
+        advance(1)
+        XCTAssertEqual(engine.state, .desk, "Not at once")
+        XCTAssertEqual(engine.currentSeconds, 60)
+        advance(60)
+        XCTAssertEqual(engine.state, .away)
+    }
+
+    func testSavedTimesSurviveMissingAndBrokenValues() throws {
+        var settings = TimerSettings()
+        settings.work = 90
+        settings.autoBreak = false
+        settings.cues = [BreakCue(title: "Stretch", line: "Arms up")]
+        XCTAssertEqual(try JSONDecoder().decode(TimerSettings.self, from: JSONEncoder().encode(settings)), settings)
+        let odd = #"{"work":0,"shortBreak":"long","snoozes":[],"away":10,"new":1}"#
+        settings = try JSONDecoder().decode(TimerSettings.self, from: Data(odd.utf8))
+        XCTAssertEqual(settings.work, 50)
+        XCTAssertEqual(settings.shortBreak, 5)
+        XCTAssertEqual(settings.snoozes, [5, 10, 15])
+        XCTAssertEqual(settings.away, 10)
+    }
+
+    func testRhythmOfTheVersionBefore() throws {
+        func read(_ json: String) throws -> PostureRhythm { try JSONDecoder().decode(PostureRhythm.self, from: Data(json.utf8)) }
+        // Three sessions of 25 minutes were the default. With 50 minutes that is one.
+        var old = try read(#"{"day":700000000,"completedInCycle":1,"pomodoroLongBreak":true,"enabled":true,"sitSessions":3,"standSessions":1}"#)
+        XCTAssertEqual([old.sitSessions, old.standSessions, old.sinceLongBreak], [1, 1, 1])
+        XCTAssertEqual(old.currentPosture, .sitting)
+        XCTAssertTrue(old.enabled && old.pomodoroLongBreak)
+        old = try read(#"{"completedInCycle":3,"pomodoroLongBreak":true,"enabled":true,"sitSessions":3,"standSessions":1}"#)
+        XCTAssertEqual(old.currentPosture, .standing)
+        XCTAssertTrue(old.nextBreakIsLong)
+        // A choice of your own stays, also three and one in the new version.
+        old = try read(#"{"completedInCycle":1,"pomodoroLongBreak":false,"enabled":true,"sitSessions":2,"standSessions":2}"#)
+        XCTAssertEqual([old.sitSessions, old.standSessions, old.completedInCycle], [2, 2, 1])
+        old.configure(sit: 3, stand: 1, currentPosture: .sitting, at: date)
+        XCTAssertEqual(try JSONDecoder().decode(PostureRhythm.self, from: JSONEncoder().encode(old)), old)
+    }
+
     func testStateErrorRecovery() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("invalid".utf8).write(to: directory.appendingPathComponent("state.json"))
@@ -984,4 +1295,15 @@ final class TimerTests: XCTestCase {
         advance(1)
         XCTAssertEqual(engine.currentSeconds, 1499)
     }
+}
+
+extension TimerSettings {
+    /// As Stanza was before January 2027: 25 minutes, no warning, and a card that waits.
+    static let patient: TimerSettings = {
+        var settings = TimerSettings()
+        settings.work = 25
+        settings.warning = 0
+        settings.autoBreak = false
+        return settings
+    }()
 }

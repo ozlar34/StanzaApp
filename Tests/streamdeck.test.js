@@ -90,10 +90,11 @@ test("a press never ends a running break", () => {
 });
 
 /** A hold with a clock that only moves when the test says so. */
-function hold() {
+function hold(seconds) {
   const log = [], parts = [];
   let time = 0, frame;
   const end = holdKey({
+    seconds,
     start() { log.push("down"); return () => log.push("up"); },
     draw: (part) => parts.push(part),
     now: () => time,
@@ -126,6 +127,16 @@ test("hold: the ring is full after three seconds, and a lost key-up ends by itse
   key.wait(5000);
   assert.deepEqual(key.log, ["down", "up"]);
   assert.equal(key.running(), false);
+});
+
+test("hold: the ring follows the time chosen in the settings", () => {
+  const view = (skipHoldSeconds) => keyState({ ...state, state: "standing", deadline: appleNow + 100, skipHoldSeconds }, now);
+  assert.equal(view(5).hold, 5);
+  assert.equal("hold" in view(undefined), false);
+  assert.equal("hold" in view("long"), false);
+  const key = hold(5);
+  key.wait(2500);
+  assert.equal(key.parts.at(-1), 0.5);
 });
 
 test("bad or future-dated saves show the launch key", () => {

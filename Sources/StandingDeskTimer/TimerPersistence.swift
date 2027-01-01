@@ -14,6 +14,7 @@ extension TimerEngine {
         let pauseReason: PauseReason?
         let pausedUntil: Date?
         let deadline: Date?
+        /// 1 after the chime, and -1 when you closed the card.
         let nextReminder: Int?
         let breakHidden: Bool?
         let snoozed: Bool?
@@ -24,6 +25,9 @@ extension TimerEngine {
         let isLongBreak: Bool?
         let pendingPosture: Posture?
         let skipNextSwitch: Bool?
+        let breakNumber: Int?
+        /// For the Stream Deck key, which draws the same hold.
+        let skipHoldSeconds: Int?
 
         // JSON can hold dates far outside the range convertible to whole seconds.
         static func read(from url: URL) throws -> Self {
@@ -49,13 +53,6 @@ extension TimerEngine {
         var effectivePause: PauseReason? {
             guard wasPaused == true else { return nil }
             return pauseReason ?? (systemPausedAt == nil ? .manual : .system)
-        }
-
-        var reminderThreshold: Int? {
-            if let nextReminder { return nextReminder == -1 ? nil : nextReminder }
-            // Older versions never recorded dismissals. Give an overdue migration
-            // one silent follow-up ten minutes after upgrade.
-            return currentSeconds > 0 ? 0 : 600 - currentSeconds
         }
     }
 

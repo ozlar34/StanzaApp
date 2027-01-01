@@ -1,25 +1,49 @@
 import Foundation
 
-/// Optional repeating posture plan (for example, 3 sitting sessions then 1 standing session)
-/// and optional Pomodoro 15-minute long breaks at the end of each cycle.
+/// Optional repeating posture plan (for example, 1 sitting session then 1 standing session)
+/// and an optional long break after every few sessions.
 struct PostureRhythm: Codable, Equatable {
-    static let defaultSitSessions = 3
+    static let defaultSitSessions = 1
     static let defaultStandSessions = 1
     static let sessionRange = 1...4
-    static let pomodoroRound = 4
+    static let longBreakChoices = [2, 3, 4, 6]
 
     var enabled = false
     var sitSessions = defaultSitSessions
     var standSessions = defaultStandSessions
     var pomodoroLongBreak = false
-    /// Completed 25-minute sessions in the current cycle (0 ..< cycleLength).
+    var longBreakAfter = 4
+    /// Completed sessions in the current cycle (0 ..< cycleLength).
     private(set) var completedInCycle = 0
+    /// Completed sessions since the last long break.
+    private(set) var sinceLongBreak = 0
     private var day: Date?
 
-    /// Total 25-minute sessions in one full cycle.
-    var cycleLength: Int {
-        enabled ? sitSessions + standSessions : Self.pomodoroRound
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try saved.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        sitSessions = try saved.decodeIfPresent(Int.self, forKey: .sitSessions) ?? Self.defaultSitSessions
+        standSessions = try saved.decodeIfPresent(Int.self, forKey: .standSessions) ?? Self.defaultStandSessions
+        pomodoroLongBreak = try saved.decodeIfPresent(Bool.self, forKey: .pomodoroLongBreak) ?? false
+        completedInCycle = try saved.decodeIfPresent(Int.self, forKey: .completedInCycle) ?? 0
+        day = try saved.decodeIfPresent(Date.self, forKey: .day)
+        if let after = try saved.decodeIfPresent(Int.self, forKey: .longBreakAfter) {
+            longBreakAfter = after
+            sinceLongBreak = try saved.decodeIfPresent(Int.self, forKey: .sinceLongBreak) ?? 0
+        } else if sitSessions == 3 && standSessions == 1 {
+            // Until January 2027 a session took 25 minutes and this was the default.
+            sinceLongBreak = completedInCycle
+            completedInCycle = enabled && completedInCycle == 3 ? 1 : 0
+            sitSessions = 1
+        }
+        configure(sit: sitSessions, stand: standSessions, longBreakAfter: longBreakAfter,
+                  currentPosture: .sitting, at: day.map { $0.addingTimeInterval(12 * 3600) } ?? Date())
     }
+
+    /// Total sessions in one full cycle.
+    var cycleLength: Int { sitSessions + standSessions }
 
     var isDefaultCounts: Bool {
         sitSessions == Self.defaultSitSessions && standSessions == Self.defaultStandSessions
@@ -41,14 +65,12 @@ struct PostureRhythm: Codable, Equatable {
         return run.total > 1 ? "\(run.posture.title) \(run.number) of \(run.total)" : run.posture.title
     }
 
-    /// Short summary for menus, such as "3 sit, 1 stand".
-    var summary: String {
-        "\(sitSessions) sit, \(standSessions) stand"
-    }
+    /// The posture planned after the current session.
+    var nextPosture: Posture { slot(at: completedInCycle + 1).posture }
 
-    /// Whether completing the current session finishes a cycle (triggering a Pomodoro long break).
+    /// Whether the break after the current session is a long one.
     var nextBreakIsLong: Bool {
-        pomodoroLongBreak && (completedInCycle + 1) % cycleLength == 0
+        pomodoroLongBreak && sinceLongBreak + 1 >= longBreakAfter
     }
 
     private func slot(at index: Int) -> (posture: Posture, number: Int, total: Int) {
@@ -61,12 +83,13 @@ struct PostureRhythm: Codable, Equatable {
     }
 
     mutating func configure(enabled: Bool? = nil, sit: Int? = nil, stand: Int? = nil,
-                            pomodoroLongBreak: Bool? = nil, currentPosture: Posture, at date: Date) {
+                            pomodoroLongBreak: Bool? = nil, longBreakAfter: Int? = nil, currentPosture: Posture, at date: Date) {
         let wasEnabled = self.enabled
         if let sit { sitSessions = min(Self.sessionRange.upperBound, max(Self.sessionRange.lowerBound, sit)) }
         if let stand { standSessions = min(Self.sessionRange.upperBound, max(Self.sessionRange.lowerBound, stand)) }
         if let enabled { self.enabled = enabled }
         if let pomodoroLongBreak { self.pomodoroLongBreak = pomodoroLongBreak }
+        if let longBreakAfter, Self.longBreakChoices.contains(longBreakAfter) { self.longBreakAfter = longBreakAfter }
         day = Self.day(of: date)
 
         if self.enabled && !wasEnabled {
@@ -84,13 +107,14 @@ struct PostureRhythm: Codable, Equatable {
         normalize()
     }
 
-    /// Advances the cycle after a finished 25-minute session. Returns whether this break is a Pomodoro long break.
+    /// Advances the cycle after a finished session. Returns whether this break is a long one.
     @discardableResult
     mutating func recordCompletedSession(at date: Date) -> Bool {
         day = Self.day(of: date)
         guard enabled || pomodoroLongBreak else { return false }
         let longBreak = nextBreakIsLong
-        completedInCycle = (completedInCycle + 1) % cycleLength
+        if enabled { completedInCycle = (completedInCycle + 1) % cycleLength }
+        sinceLongBreak = longBreak ? 0 : sinceLongBreak + 1
         return longBreak
     }
 
@@ -111,6 +135,7 @@ struct PostureRhythm: Codable, Equatable {
         guard day != today else { return false }
         self.day = today
         completedInCycle = 0
+        sinceLongBreak = 0
         return true
     }
 
