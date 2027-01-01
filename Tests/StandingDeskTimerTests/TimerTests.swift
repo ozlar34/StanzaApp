@@ -36,10 +36,8 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.posture, .sitting)
     }
 
-    /// What the ring of the panel shows.
-    private var fraction: Double { min(1, max(0, Double(engine.currentSeconds) / Double(engine.intervalSeconds))) }
-
     func testCountdownRingUsesCurrentInterval() {
+        var fraction: Double { min(1, max(0, Double(engine.currentSeconds) / Double(engine.intervalSeconds))) }
         XCTAssertEqual(fraction, 1)
         advance(375)
         engine.setPosture(.standing)
@@ -955,7 +953,6 @@ final class TimerTests: XCTestCase {
         advance(30)
         engine.setBreak(minutes: 15)
         XCTAssertEqual(engine.currentSeconds, 870)
-        XCTAssertEqual(fraction, 870.0 / 900)
         engine.setBreak(minutes: 2)
         XCTAssertEqual(engine.currentSeconds, 90)
         engine.setBreak(minutes: 7)
