@@ -19,7 +19,6 @@ extension TimerEngine {
         let snoozed: Bool?
         let appRunning: Bool?
         let quietUntil: Date?
-        let oneThing: OneThing?
         let rhythm: PostureRhythm?
         let sessionCompleted: Bool?
         let isLongBreak: Bool?

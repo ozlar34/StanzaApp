@@ -123,8 +123,6 @@ struct SettingsView: View {
                     Segments(title: "Sound", choices: SoundChoice.allCases, selected: preferences.sounds,
                              name: \.short) { preferences.sounds = $0 }
                 }
-                SettingsToggle("Show your one thing on reminders", "Turn it off when others can see your screen.",
-                               isOn: $preferences.thingOnCard)
             }
         }
     }

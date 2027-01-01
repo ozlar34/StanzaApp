@@ -121,7 +121,7 @@ struct PostureRhythm: Codable, Equatable {
         }
     }
 
-    /// Same 4 am day boundary as OneThing.
+    /// Days turn at 4 in the morning, so working past midnight still counts as the evening.
     private static func day(of date: Date) -> Date {
         Calendar.current.startOfDay(for: date.addingTimeInterval(-4 * 3600))
     }

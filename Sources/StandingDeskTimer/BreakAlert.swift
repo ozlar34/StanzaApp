@@ -27,7 +27,6 @@ final class BreakAlertController {
         // sleep or wake. @Published fires in willSet, so read on the next turn.
         watchers = [
             engine.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.sync() },
-            preferences.$thingOnCard.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.sync() },
             NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
                 .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.screensChanged() },
             // Typing must not reach an app that is hidden behind the break. System
@@ -73,7 +72,6 @@ final class BreakAlertController {
         set(\.skipNextSwitch, engine.skipNextSwitch)
         set(\.snoozed, engine.snoozed)
         set(\.longBreakNext, engine.rhythm.nextBreakIsLong)
-        set(\.thing, preferences.thingOnCard ? engine.oneThing : OneThing())
         switch kind {
         case .onBreak:
             // A completed break shows no time, so it needs no new drawing each second.
@@ -123,8 +121,6 @@ final class BreakAlertController {
             length: { [weak self] in self?.engine.setBreak(minutes: $0) },
             close: { [weak self] in self?.engine.dismiss() },
             undo: { [weak self] in self?.engine.undoBreak() },
-            check: { [weak self] in self?.engine.checkThing() },
-            uncheck: { [weak self] in self?.engine.uncheckThing() },
             toggleSkip: { [weak self] in self?.engine.toggleSkipNextSwitch() })
     }
 
@@ -309,7 +305,6 @@ final class CardModel: ObservableObject {
     @Published var snoozed = false
     @Published var pendingPosture: Posture?
     @Published var skipNextSwitch = false
-    @Published var thing = OneThing()
     /// The pointer is on the card.
     @Published var pointed = false
 

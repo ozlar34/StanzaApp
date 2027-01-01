@@ -87,20 +87,11 @@ struct BreakScreen: View {
         }
     }
 
-    /// Only what you chose yourself: the posture after this break and the one thing for today.
+    /// The posture after this break, when it changes.
     @ViewBuilder private var notes: some View {
-        let thing = model.thing.current
-        if (model.pendingPosture != nil && !complete) || thing != nil {
-            VStack(spacing: 10 * foot) {
-                if let pending = model.pendingPosture, !complete {
-                    NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: foot * 0.9, onToggle: actions.toggleSkip)
-                }
-                if let thing {
-                    Text("Then: " + thing).font(.system(size: 13 * foot, weight: .medium)).opacity(0.78)
-                        .lineLimit(1).truncationMode(.tail)
-                }
-            }
-            .padding(.top, 22 * words)
+        if let pending = model.pendingPosture, !complete {
+            NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: foot * 0.9, onToggle: actions.toggleSkip)
+                .padding(.top, 22 * words)
         }
     }
 

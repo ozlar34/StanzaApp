@@ -26,16 +26,6 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
   <img src="docs/card-light.png" alt="The break screen with a cue and the time left, the glass reminder with Start break and snooze times, and the small card for the corner">
 </picture>
 
-## One thing for today
-
-- **Choose** one thing you want to get done today and press Start. It begins a fresh 25 minutes and stays below the clock. **Not today** leaves only the movement timer until tomorrow. Changed your mind? Use **⋯ → Choose one thing for today…**.
-- **When 25 minutes are over**, your one thing stands on the reminder and keeps its place after a snooze. On the break screen it says what comes after.
-- **Check it** with the circle in the panel or on the reminder. Stanza asks what's next, or choose **Enough for today**. The clock keeps running, so checking off small things never postpones your break. Click the check again to undo it.
-- **Click its name** to change it without touching the clock, or choose **⋯ → Clear your one thing** to drop it without marking it done.
-- **Overnight** an unfinished thing becomes a suggestion for the next day. Days change at 4 am. Stanza keeps no history.
-
-Reminders can appear in screen sharing. Turn off **Settings → Reminders → Show your one thing on reminders** to keep the text in the panel.
-
 ## Meetings and presentations
 
 Stanza detects live calls in any app without an app list, calendar access, or media permissions. On macOS 14.2 or newer, it checks Core Audio flags for two-way audio (microphone and speaker active in the same app) so dictation and media playback are ignored. On macOS 13 or newer, it also checks CoreMediaIO flags for an active camera.
@@ -48,7 +38,7 @@ This is an estimate. Listen-only calls with both microphone and camera off may g
 
 Click the clock in the menu bar or press **⌃⇧⌘S** to toggle the panel. Right-click (or Control-click) it for quick actions without opening the panel. The ring beside the clock empties with the time. It shows a hand when it is time to move, a dot on a break, a check when the break is over, two bars when paused and a camera during a call.
 
-The reminder leaves keyboard focus with your current application. The break screen takes the keyboard, so nothing you type lands in an app you cannot see, and gives it back after the break. The shortcuts below work in the focused panel while not typing.
+The reminder leaves keyboard focus with your current application. The break screen takes the keyboard, so nothing you type lands in an app you cannot see, and gives it back after the break. The shortcuts below work in the focused panel.
 
 | Shortcut | Action |
 | --- | --- |
@@ -58,14 +48,14 @@ The reminder leaves keyboard focus with your current application. The break scre
 | ⌘Z | Undo an early break within 10 seconds (also on the break screen) |
 | ⌘. | Close the reminder |
 | ⌘, | Open Settings |
-| Escape | Leave a form, then close the panel. On the break screen: hold for three seconds to skip |
+| Escape | Close the panel. On the break screen: hold for three seconds to skip |
 
-**⋯** has what you need now and then: stand up or sit down, timed pauses, restart and your one thing. **Settings** has what you set once:
+**⋯** has what you need now and then: stand up or sit down, timed pauses and restart. **Settings** has what you set once:
 
 | Page | What it holds |
 | --- | --- |
 | General | Open at login, seconds in the menu bar |
-| Reminders | Reminder style, sound, your one thing on reminders |
+| Reminders | Reminder style, sound |
 | Sit and stand | The sit / stand rhythm and long breaks |
 | Calls | Pause for calls |
 | Keyboard | The panel shortcut and a list of all keys |

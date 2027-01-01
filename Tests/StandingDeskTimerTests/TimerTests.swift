@@ -921,9 +921,8 @@ final class TimerTests: XCTestCase {
         XCTAssertTrue(closed)
     }
 
-    @MainActor func testPanelKeysCancelBeforeClosingAndIgnoreRepeatedCommands() throws {
+    @MainActor func testPanelKeysIgnoreRepeatsAndEscapeCloses() throws {
         let preferences = Preferences()
-        engine.setEnoughForToday(true)
         var closed = false
         func press(_ key: String, flags: NSEvent.ModifierFlags = .command, repeating: Bool = false) throws -> Bool {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
@@ -932,15 +931,8 @@ final class TimerTests: XCTestCase {
             return PanelCommand.handle(event, engine: engine, preferences: preferences) { closed = true }
         }
         advance(1501)
-        preferences.page = .choose
-        XCTAssertTrue(try press("\u{1B}", flags: []))
-        XCTAssertEqual(preferences.page, .timer)
-        XCTAssertFalse(closed)
         XCTAssertTrue(try press("\u{1B}", flags: [], repeating: true))
         XCTAssertFalse(closed)
-        preferences.page = .choose
-        XCTAssertFalse(try press("1"))
-        XCTAssertTrue(try press("\u{1B}", flags: []))
         XCTAssertFalse(try press("5", flags: []))
         XCTAssertFalse(try press("5", flags: [.command, .shift]))
         XCTAssertTrue(try press("5"))

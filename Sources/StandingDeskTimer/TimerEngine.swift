@@ -58,7 +58,6 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var breakUncovered = false
     @Published private(set) var pausedUntil: Date?
     @Published private(set) var snoozed = false
-    @Published private(set) var oneThing = OneThing()
     @Published private(set) var rhythm = PostureRhythm()
     @Published private(set) var sessionCompleted = false
     @Published private(set) var isLongBreak = false
@@ -268,14 +267,6 @@ final class TimerEngine: ObservableObject {
         nextReminder = 0
     }
 
-    func updateThing(_ change: (inout OneThing) -> Void) {
-        var thing = oneThing
-        change(&thing)
-        guard thing != oneThing else { return }
-        oneThing = thing
-        saveState()
-    }
-
     func restartTimer() {
         let seconds = activeMode == .away ? intervalSeconds : Self.deskDuration
         breakHidden = false
@@ -403,7 +394,6 @@ final class TimerEngine: ObservableObject {
     /// idle is the macOS session counter, never the events themselves.
     func tick(idle: TimeInterval = 0, displayHeld: Bool = false, locked: Bool = false) {
         let date = now()
-        updateThing { $0.startDay(at: date) }
         if rhythm.startDay(at: date) {
             if rhythm.enabled && activeMode == .desk { posture = .sitting }
             pendingPosture = nil
@@ -466,8 +456,8 @@ final class TimerEngine: ObservableObject {
             systemPausedAt: systemPausedAt, posture: posture, intervalSeconds: intervalSeconds,
             pauseReason: pauseReason, pausedUntil: pausedUntil, deadline: deadline,
             nextReminder: nextReminder ?? -1, breakHidden: breakHidden, snoozed: snoozed,
-            appRunning: appRunning, quietUntil: quietUntil, oneThing: oneThing,
-            rhythm: rhythm, sessionCompleted: sessionCompleted, isLongBreak: isLongBreak,
+            appRunning: appRunning, quietUntil: quietUntil, rhythm: rhythm,
+            sessionCompleted: sessionCompleted, isLongBreak: isLongBreak,
             pendingPosture: pendingPosture, skipNextSwitch: skipNextSwitch)
         do {
             try snapshot.write(to: stateFileURL)
@@ -506,8 +496,6 @@ final class TimerEngine: ObservableObject {
     }
 
     private func restore(_ saved: PersistedState, at date: Date) {
-        oneThing = saved.oneThing ?? OneThing()
-        oneThing.startDay(at: date)
         rhythm = saved.rhythm ?? PostureRhythm()
         let newDay = rhythm.startDay(at: date)
         posture = (newDay && rhythm.enabled) ? .sitting : (saved.posture ?? .sitting)

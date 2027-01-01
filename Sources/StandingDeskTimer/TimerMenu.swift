@@ -27,27 +27,13 @@ final class TimerMenu {
         return menu
     }
 
-    /// Only what the panel doesn't show as a button. A form covers the buttons, so then they are here.
-    func options(formShown: Bool) -> NSMenu {
+    /// Only what the panel doesn't show as a button.
+    func options() -> NSMenu {
         let menu = NSMenu()
-        for command in PanelCommand.available(for: engine) where formShown || command.key == "." {
-            menu.addItem(item(command.title, key: formShown ? "" : command.key, command.perform))
+        for command in PanelCommand.available(for: engine) where command.key == "." {
+            menu.addItem(item(command.title, key: command.key, command.perform))
         }
         clockItems(menu)
-        let thing = engine.oneThing
-        menu.addItem(.separator())
-        if thing.current != nil {
-            menu.addItem(item("Mark as done", engine.checkThing))
-            menu.addItem(item("Change your one thing…") { [preferences] in preferences.page = .change })
-            menu.addItem(item("Clear your one thing", engine.clearThing))
-        } else {
-            if !formShown {
-                menu.addItem(item(thing.finished != nil ? "Choose the next thing…" : "Choose one thing for today…") { [preferences] in
-                    preferences.page = .choose
-                })
-            }
-            if thing.finished != nil { menu.addItem(item("Mark as not done", engine.uncheckThing)) }
-        }
         endItems(menu, keys: true)
         return menu
     }

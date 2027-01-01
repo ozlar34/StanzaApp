@@ -11,7 +11,6 @@ struct MenuView: View {
     static let size = NSSize(width: 284, height: 372)
     /// The window is larger, for the shadow.
     static let windowSize = NSSize(width: size.width + 2 * Glass.shadowRoom, height: size.height + 2 * Glass.shadowRoom)
-    @State private var renamed = ""
     @State private var menuAnchor = MenuAnchor.Holder()
     private let menu: TimerMenu
     private var theme: Theme { .of(scheme) }
@@ -33,12 +32,9 @@ struct MenuView: View {
                 welcome
             case .setup:
                 ReminderSetup(preferences: preferences, cardVisible: cardVisible)
-            case .timer, .choose, .change:
-                Group {
-                    if changing || asking { thingForm } else { timer }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .topTrailing) { options.padding(.top, -10).padding(.trailing, -10) }
+            case .timer:
+                timer.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) { options.padding(.top, -10).padding(.trailing, -10) }
             }
         }
         .padding(18)
@@ -76,85 +72,6 @@ struct MenuView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private var thing: OneThing { engine.oneThing }
-    private var changing: Bool { preferences.page == .change && thing.current != nil }
-    /// The question fits beside the running desk clock. Other phases show it only on request.
-    private var atDesk: Bool { engine.state == .desk && !engine.isOvertime }
-    private var asking: Bool {
-        thing.current == nil && (preferences.page == .choose || (atDesk && !thing.enough))
-    }
-
-    private func choose() { preferences.page = .choose }
-
-    private func label(_ text: String, edit: Bool = false) -> some View {
-        ThingLabel(text: text, done: thing.current == nil, theme: theme,
-                   onCheck: engine.checkThing, onUncheck: engine.uncheckThing,
-                   onEdit: edit ? { change() } : nil)
-    }
-
-    private func change() { preferences.page = .change }
-
-    private func saveChange() {
-        engine.renameThing(renamed)
-        preferences.page = .timer
-    }
-
-    private func startThing() {
-        guard OneThing.clean(preferences.draft) != nil else { return }
-        engine.startThing(preferences.draft)
-        preferences.draft = ""
-        preferences.page = .timer
-    }
-
-    /// Asks for the first thing of the day, asks for the next one, or changes the current one.
-    private var thingForm: some View {
-        let next = thing.finished != nil && !changing
-        let empty = OneThing.clean(changing ? renamed : preferences.draft) == nil
-        return VStack(spacing: 0) {
-            caption
-            Spacer(minLength: 4)
-            RingClock(seconds: engine.currentSeconds, total: total, onBreak: away, theme: theme,
-                      size: preferences.notice == nil ? (next ? 96 : 118) : 76, paused: paused)
-            Spacer(minLength: 4)
-            if next, preferences.notice == nil, let finished = thing.finished {
-                label(finished).padding(.bottom, 8)
-            }
-            Text(changing ? "Change your one thing" : next ? "Nice. What’s next?" : "One thing for today")
-                .font(.system(size: 17, weight: .semibold)).tracking(-0.2)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 9)
-            if changing {
-                ThingField(placeholder: "Your one thing", text: $renamed, theme: theme, onSubmit: saveChange)
-                    .onAppear { renamed = thing.current ?? "" }
-            } else {
-                ThingField(placeholder: next ? "The next one thing" : "Something you can finish",
-                           text: $preferences.draft, theme: theme, onSubmit: startThing)
-                    .onAppear {
-                        if preferences.draft.isEmpty { preferences.draft = thing.suggestion ?? "" }
-                    }
-            }
-            if let notice = preferences.notice { NoticeBar(notice: notice, preferences: preferences).padding(.top, 8) }
-            Button(changing || engine.state != .desk ? "Save" : next ? "Start" : "Start 25 min",
-                   action: changing ? saveChange : startThing)
-                .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
-                .disabled(empty)
-                .padding(.top, 10).padding(.bottom, 4)
-            if changing || !atDesk {
-                Button("Cancel") { preferences.page = .timer }
-                    .buttonStyle(CalmButton(theme: theme, kind: .plain))
-            } else {
-                Button(next ? "Enough for today" : "Not today") {
-                    engine.setEnoughForToday(true)
-                    preferences.page = .timer
-                }
-                .buttonStyle(CalmButton(theme: theme, kind: .plain))
-                .help("Only movement reminders for the rest of the day")
-            }
-        }
-        .padding(.bottom, -6)
-    }
-
     private var total: Int { away ? engine.intervalSeconds : TimerEngine.deskDuration }
 
     private var timer: some View {
@@ -165,9 +82,7 @@ struct MenuView: View {
             Spacer(minLength: 4)
             RingClock(seconds: engine.currentSeconds, total: total, onBreak: away, theme: theme, size: ringSize, paused: paused)
             Spacer(minLength: 4)
-            // Always one line high, so the clock stays in its place.
-            ZStack { detail }.frame(minHeight: 24)
-            Spacer(minLength: 4)
+            detail
             if let notice = preferences.notice { NoticeBar(notice: notice, preferences: preferences).padding(.bottom, 8) }
             toolbar
         }
@@ -210,37 +125,20 @@ struct MenuView: View {
         return TimerEngine.until(label, engine.deadline, "at")
     }
 
-    /// The line between the clock and the buttons.
+    /// The line between the clock and the buttons. Without it the clock stands in the middle.
     @ViewBuilder private var detail: some View {
-        if away {
-            VStack(spacing: 7) {
-                if let pending = engine.pendingPosture, !paused {
-                    NextPosture(target: pending, skipped: engine.skipNextSwitch, ink: theme.ink, onToggle: engine.toggleSkipNextSwitch)
-                } else if engine.isOvertime && !paused {
-                    Text("Finished " + TimerEngine.ago(engine.currentSeconds)).font(.system(size: 14)).foregroundStyle(theme.muted)
-                }
-                if let current = thing.current {
-                    Text("Then: " + current).font(.system(size: 14)).foregroundStyle(theme.ink.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(engine.pendingPosture != nil ? 1 : 2).truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } else if let text = thing.shown {
-            label(text, edit: thing.current != nil && atDesk)
-        } else if atDesk {
-            Button { engine.setEnoughForToday(false) } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .medium))
-                    Text(thing.finished != nil ? "Choose the next thing" : "Choose one thing for today")
-                        .font(.system(size: 14))
-                }
-                .foregroundStyle(theme.muted).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } else if engine.pauseReason == .meeting {
-            Text("Goes on when the call ends").font(.system(size: 14)).foregroundStyle(theme.muted)
+        if away, !paused, let pending = engine.pendingPosture {
+            line(NextPosture(target: pending, skipped: engine.skipNextSwitch, ink: theme.ink, onToggle: engine.toggleSkipNextSwitch))
+        } else if away, !paused, engine.isOvertime {
+            line(Text("Finished " + TimerEngine.ago(engine.currentSeconds)))
+        } else if !away, engine.pauseReason == .meeting {
+            line(Text("Goes on when the call ends"))
         }
+    }
+
+    @ViewBuilder private func line<Words: View>(_ words: Words) -> some View {
+        words.font(.system(size: 14)).foregroundStyle(theme.muted).frame(minHeight: 24)
+        Spacer(minLength: 4)
     }
 
     private var toolbar: some View {
@@ -279,7 +177,7 @@ struct MenuView: View {
 
     private var options: some View {
         Button {
-            menuAnchor.open(menu.options(formShown: asking || changing))
+            menuAnchor.open(menu.options())
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.muted)

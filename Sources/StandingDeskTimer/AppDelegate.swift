@@ -311,7 +311,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let away = engine.activeMode == .away
         let description = engine.statusDescription
         var helpParts = [description]
-        if let current = engine.oneThing.current { helpParts.append(current) }
         if preferences.shortcut { helpParts.append("⌃⇧⌘S") }
         let status = Status(icon: MenuBarIcon(engine: engine),
                             time: engine.menuBarTime(showSeconds: preferences.showSeconds),
@@ -460,7 +459,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 matching: [.keyDown]
             ) { [weak self] event in
                 guard let self, let panel = self.menuPanel, event.window === panel else { return event }
-                if panel.editText(event) { return nil }
                 let handled = PanelCommand.handle(event, engine: self.engine, preferences: self.preferences,
                                                   close: self.closeMenuPanel)
                 return handled ? nil : event
@@ -487,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 matching: [.mouseMoved, .mouseEntered]
             ) { [weak self] event in
                 if event.window === self?.menuPanel {
-                    (self?.menuPanel?.isOverText == true ? NSCursor.iBeam : .arrow).set()
+                    NSCursor.arrow.set()
                 }
                 return event
             }
@@ -541,42 +539,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 final class MenuPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-
-    // The shared text editor of a window doesn't record undo on its own.
-    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
-        let editor = super.fieldEditor(createFlag, for: object)
-        (editor as? NSTextView)?.allowsUndo = true
-        return editor
-    }
-
-    var isOverText: Bool { isOverText(at: mouseLocationOutsideOfEventStream) }
-
-    func isOverText(at point: NSPoint) -> Bool {
-        let hit = contentView?.hitTest(point)
-        return hit is NSTextView || (hit as? NSTextField)?.isEditable == true
-    }
-
-    /// The app has no Edit menu, so the usual editing keys need a route to the text.
-    /// They only apply while typing. Otherwise ⌘Z still undoes a break.
-    func editText(_ event: NSEvent) -> Bool {
-        guard let text = firstResponder as? NSTextView,
-              let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
-        switch (event.modifierFlags.intersection([.command, .option, .control, .shift]), key) {
-        case (.command, "x"): text.cut(nil)
-        case (.command, "c"): text.copy(nil)
-        case (.command, "v"): text.pasteAsPlainText(nil)
-        case (.command, "a"): text.selectAll(nil)
-        case (.command, "z"), ([.command, .shift], "z"):
-            guard let undo = text.undoManager else { return true }
-            if event.modifierFlags.contains(.shift) {
-                if undo.canRedo { undo.redo() }
-            } else if undo.canUndo { undo.undo() }
-            // Undo changes the text without telling the SwiftUI field.
-            text.didChangeText()
-        default: return false
-        }
-        return true
-    }
 }
 
 /// Keep the arrow over the panel even when an underlying window owns cursor updates.

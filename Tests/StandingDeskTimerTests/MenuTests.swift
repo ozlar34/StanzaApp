@@ -16,7 +16,6 @@ final class MenuTests: XCTestCase {
         engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"))
         engine.now = { [unowned self] in self.date }
         engine.restoreState()
-        engine.setEnoughForToday(true)
         preferences = Preferences()
         menus = TimerMenu(engine: engine, preferences: preferences)
     }
@@ -101,49 +100,32 @@ final class MenuTests: XCTestCase {
     }
 
     func testOptionsMenuIsShortAndItsEntriesWork() throws {
-        XCTAssertEqual(titles(menus.options(formShown: false)),
-                       ["Stand up", "Pause for…", "Restart 25 min", "—", "Choose one thing for today…", "—", "Settings…", "Quit Stanza"])
-        try choose("Choose one thing for today…", in: menus.options(formShown: false))
-        XCTAssertEqual(preferences.page, .choose)
-        // The form covers the buttons of the panel, so the menu has them.
-        XCTAssertEqual(Array(titles(menus.options(formShown: true)).prefix(2)), ["Start break", "Pause"])
-        preferences.page = .timer
-        engine.startThing("Draft")
-        try choose("Change your one thing…", in: menus.options(formShown: false))
-        XCTAssertEqual(preferences.page, .change)
-        try choose("Mark as done", in: menus.options(formShown: false))
-        XCTAssertEqual(engine.oneThing.finished, "Draft")
-        XCTAssertTrue(titles(menus.options(formShown: false)).contains("Choose the next thing…"))
-        try choose("Mark as not done", in: menus.options(formShown: false))
-        XCTAssertEqual(engine.oneThing.current, "Draft")
-        try choose("Clear your one thing", in: menus.options(formShown: false))
-        XCTAssertNil(engine.oneThing.current)
-        try choose("Stand up", in: menus.options(formShown: false))
+        XCTAssertEqual(titles(menus.options()),
+                       ["Stand up", "Pause for…", "Restart 25 min", "—", "Settings…", "Quit Stanza"])
+        try choose("Stand up", in: menus.options())
         XCTAssertEqual(engine.posture, .standing)
-        try choose("Pause for…", "30 minutes", in: menus.options(formShown: false))
+        try choose("Pause for…", "30 minutes", in: menus.options())
         XCTAssertEqual(engine.pauseReason, .timed)
         engine.start()
         advance(300)
-        try choose("Restart 25 min", in: menus.options(formShown: false))
+        try choose("Restart 25 min", in: menus.options())
         XCTAssertEqual(engine.currentSeconds, 1500)
         advance(1500)
-        let close = try XCTUnwrap(menus.options(formShown: false).item(withTitle: "Close reminder"))
+        let close = try XCTUnwrap(menus.options().item(withTitle: "Close reminder"))
         XCTAssertEqual(close.keyEquivalent, ".")
-        try choose("Close reminder", in: menus.options(formShown: false))
+        try choose("Close reminder", in: menus.options())
         XCTAssertTrue(engine.reminderDismissed)
         engine.takeBreak()
-        for shown in [false, true] {
-            XCTAssertFalse(titles(menus.options(formShown: shown)).contains("Back to desk"))
-        }
+        XCTAssertFalse(titles(menus.options()).contains("Back to desk"))
         var opened = false
         menus.openSettings = { opened = true }
-        try choose("Settings…", in: menus.options(formShown: false))
+        try choose("Settings…", in: menus.options())
         XCTAssertTrue(opened)
     }
 
     // MARK: - Settings
 
-    private let keys = ["sounds", "teams", "showSeconds", "panelShortcut", "cornerCards", "thingOnCard"]
+    private let keys = ["sounds", "teams", "showSeconds", "panelShortcut", "cornerCards"]
 
     /// Keeps the settings of the test runner as they were.
     private func keepingDefaults(_ body: () throws -> Void) rethrows {
@@ -157,16 +139,33 @@ final class MenuTests: XCTestCase {
             keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
             let fresh = Preferences()
             XCTAssertEqual(fresh.sounds, .reminders)
-            XCTAssertTrue(fresh.calls && fresh.showSeconds && fresh.shortcut && fresh.thingOnCard)
+            XCTAssertTrue(fresh.calls && fresh.showSeconds && fresh.shortcut)
             XCTAssertFalse(fresh.corner)
             UserDefaults.standard.set("Reminders and break end", forKey: "sounds")
-            for key in ["teams", "showSeconds", "panelShortcut", "thingOnCard"] { UserDefaults.standard.set(false, forKey: key) }
+            for key in ["teams", "showSeconds", "panelShortcut"] { UserDefaults.standard.set(false, forKey: key) }
             UserDefaults.standard.set(true, forKey: "cornerCards")
             let saved = Preferences()
             XCTAssertEqual(saved.sounds, .both)
-            XCTAssertFalse(saved.calls || saved.showSeconds || saved.shortcut || saved.thingOnCard)
+            XCTAssertFalse(saved.calls || saved.showSeconds || saved.shortcut)
             XCTAssertTrue(saved.corner)
         }
+    }
+
+    /// Versions until January 2027 also saved one thing for the day. Its words leave the file with the next save.
+    func testStateWithOneThingLoadsAndDropsIt() throws {
+        let file = directory.appendingPathComponent("state.json")
+        advance(400)
+        engine.setPosture(.standing)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["oneThing"] = ["current": "Draft", "enough": false, "day": 0]
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        engine = TimerEngine(stateFileURL: file)
+        engine.now = { [unowned self] in self.date }
+        engine.restoreState()
+        XCTAssertEqual(engine.currentSeconds, 1100)
+        XCTAssertEqual(engine.posture, .standing)
+        engine.saveState()
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("Draft"))
     }
 
     /// Presses every control of every page, in the real window.
@@ -205,8 +204,6 @@ final class MenuTests: XCTestCase {
             XCTAssertTrue(preferences.corner)
             try press("Whole screen, The break covers it", reminders)
             XCTAssertFalse(preferences.corner)
-            try press("Show your one thing on reminders", reminders)
-            XCTAssertFalse(preferences.thingOnCard)
             for (title, choice) in [("Both", SoundChoice.both), ("Off", .off), ("Reminders", .reminders), ("Off", .off)] {
                 try press("Sound: " + title, reminders)
                 XCTAssertEqual(preferences.sounds, choice)
@@ -239,7 +236,7 @@ final class MenuTests: XCTestCase {
             XCTAssertFalse(keyboard.isVisible, "Escape closes the window")
 
             let saved = Preferences()
-            XCTAssertFalse(saved.showSeconds || saved.calls || saved.shortcut || saved.thingOnCard)
+            XCTAssertFalse(saved.showSeconds || saved.calls || saved.shortcut)
             XCTAssertEqual(saved.sounds, .off)
         }
     }

@@ -7,8 +7,6 @@ struct CardActions {
     var length: (_ minutes: Int) -> Void = { _ in }
     var close: () -> Void = {}
     var undo: () -> Void = {}
-    var check: () -> Void = {}
-    var uncheck: () -> Void = {}
     var toggleSkip: () -> Void = {}
 }
 
@@ -54,11 +52,6 @@ struct CardView: View {
                                                                  snoozed: model.snoozed, longBreak: model.longBreakNext, brief: compact))
                 Spacer(minLength: 0)
             }
-            if let thing = model.thing.shown {
-                ThingLabel(text: thing, done: model.thing.current == nil, theme: theme,
-                           onCheck: actions.check, onUncheck: actions.uncheck, spacing: 28)
-                    .padding(.leading, 15) // The circle under the badge, the words under the title.
-            }
             HStack(spacing: 8) {
                 Button("Start break", action: actions.start)
                     .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true, height: 34))
@@ -88,9 +81,6 @@ struct CardView: View {
             }
             if let pending = model.pendingPosture, !complete {
                 NextPosture(target: pending, skipped: model.skipNextSwitch, ink: theme.ink, scale: 0.95, onToggle: actions.toggleSkip)
-            }
-            if let thing = model.thing.current {
-                Text("Then: " + thing).font(.system(size: 13)).foregroundStyle(theme.muted).lineLimit(1)
             }
             if !complete {
                 if model.canUndoBreak {

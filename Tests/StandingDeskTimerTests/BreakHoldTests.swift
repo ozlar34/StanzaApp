@@ -16,7 +16,6 @@ final class BreakHoldTests: XCTestCase {
         engine = TimerEngine(stateFileURL: directory.appendingPathComponent("state.json"))
         engine.now = { [unowned self] in self.date }
         engine.restoreState()
-        engine.setEnoughForToday(true)
         engine.takeBreak()
         pressed = true
         hold = BreakHold(engine: engine)

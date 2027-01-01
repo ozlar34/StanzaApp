@@ -9,19 +9,18 @@ final class AppearanceTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: temporary) }
 
-    private func timer(_ elapsed: Double = 0, rhythm: Bool = false, thing: String? = nil, enough: Bool = true) -> TimerEngine {
+    private func timer(_ elapsed: Double = 0, rhythm: Bool = false) -> TimerEngine {
         let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent(UUID().uuidString))
         engine.now = { [unowned self] in self.now }
         engine.restoreState()
         if rhythm { engine.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true) }
-        if let thing { engine.startThing(thing) } else if enough { engine.setEnoughForToday(true) }
         now.addTimeInterval(elapsed)
         engine.tick()
         return engine
     }
 
-    private func onBreak(_ desk: Double, _ away: Double, rhythm: Bool = false, thing: String? = nil) -> TimerEngine {
-        let engine = timer(desk, rhythm: rhythm, thing: thing)
+    private func onBreak(_ desk: Double, _ away: Double, rhythm: Bool = false) -> TimerEngine {
+        let engine = timer(desk, rhythm: rhythm)
         engine.takeBreak()
         now.addTimeInterval(away)
         engine.tick(idle: 1000)
@@ -57,13 +56,11 @@ final class AppearanceTests: XCTestCase {
         for compact in [false, true] {
             let model = CardModel()
             model.compact = compact
-            model.thing.choose("Draft", at: now)
             var log: [String] = []
             func logged(_ entry: String) -> () -> Bool { { defer { log = [] }; return log == [entry] } }
             let actions = CardActions(start: { log.append("start") }, snooze: { log.append("snooze \($0)") },
                                       length: { log.append("length \($0)") }, close: { log.append("close") },
-                                      undo: { log.append("undo") }, check: { log.append("check") },
-                                      toggleSkip: { log.append("skip") })
+                                      undo: { log.append("undo") }, toggleSkip: { log.append("skip") })
             let hold = BreakHold(allowed: { true }, done: {})
             var panel = try await show(CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
             XCTAssertEqual(panel.frame.width, (compact ? CardView.cornerWidth : CardView.width) + 2 * Glass.shadowRoom)
@@ -75,10 +72,6 @@ final class AppearanceTests: XCTestCase {
             try await Task.sleep(nanoseconds: 300_000_000)
             XCTAssertTrue(model.pointed)
             try await click("Close reminder", in: panel, logged("close"))
-            try Screen.click(try XCTUnwrap(Screen.element("Mark as done", in: panel)).center, in: panel)
-            try await Task.sleep(nanoseconds: 800_000_000)
-            XCTAssertEqual(log, ["check"])
-            log = []
             model.pointed = false
             try await Task.sleep(nanoseconds: 300_000_000)
             panel.orderOut(nil)
@@ -128,7 +121,6 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(panel.frame.size, MenuView.windowSize)
         try await check("Pause", desk, panel, reset: desk.start) { desk.pauseReason == .manual }
         try await check("Start break", desk, panel, reset: desk.undoBreak) { desk.state == .away }
-        try await check("Choose one thing for today", desk, panel, reset: { desk.setEnoughForToday(true) }) { !desk.oneThing.enough }
         XCTAssertNotNil(Screen.element("More actions and settings", in: panel))
         panel.orderOut(nil)
 
@@ -180,26 +172,6 @@ final class AppearanceTests: XCTestCase {
         try await check("Back to desk", over, panel, reset: { over.takeBreak(); self.now.addTimeInterval(320); over.tick(idle: 1000) }) {
             over.state == .desk
         }
-        panel.orderOut(nil)
-
-        // The forms.
-        let asking = timer(300, enough: false)
-        panel = try await open(asking)
-        try await check("Not today", asking, panel, reset: { asking.setEnoughForToday(false) }) { asking.oneThing.enough }
-        preferences.draft = "Draft"
-        try await Task.sleep(nanoseconds: 200_000_000)
-        try Screen.click(try XCTUnwrap(Screen.element("Start 25 min", in: panel)).center, in: panel)
-        try await Task.sleep(nanoseconds: 200_000_000)
-        XCTAssertEqual(asking.oneThing.current, "Draft")
-        try await check("Draft", asking, panel, reset: { preferences.page = .timer }) { preferences.page == .change }
-        preferences.page = .change
-        try await Task.sleep(nanoseconds: 200_000_000)
-        try await check("Cancel", asking, panel, reset: { preferences.page = .change }) { preferences.page == .timer }
-        try await check("Save", asking, panel, reset: { preferences.page = .change }) { preferences.page == .timer }
-        asking.checkThing()
-        preferences.page = .timer
-        try await Task.sleep(nanoseconds: 200_000_000)
-        try await check("Enough for today", asking, panel, reset: { asking.setEnoughForToday(false) }) { asking.oneThing.enough }
         panel.orderOut(nil)
 
         preferences.page = .welcome
@@ -317,28 +289,23 @@ final class AppearanceTests: XCTestCase {
     /// A view that is drawn outside the screen has no blur, so the glass looks flat there.
     @MainActor func testAppearance() throws {
         _ = NSApplication.shared
-        let desk = Preferences(), choose = Preferences(), change = Preferences(), welcome = Preferences(), setup = Preferences(), notice = Preferences()
-        choose.page = .choose
-        change.page = .change
+        let desk = Preferences(), welcome = Preferences(), setup = Preferences(), notice = Preferences()
         welcome.page = .welcome
         setup.page = .setup
         notice.notice = .login
-        let text = "Finish the slides"
-        let paused = timer(378), until = timer(378), call = timer(378), closed = timer(1690), checked = timer(378, thing: text), snoozed = timer(1500)
+        let paused = timer(378), until = timer(378), call = timer(378), closed = timer(1690), snoozed = timer(1500)
         paused.pause()
         until.pause(minutes: 15)
         call.setMeeting(true)
         closed.dismiss()
-        checked.checkThing()
         snoozed.snooze(minutes: 10)
         let early = timer(900)
         early.takeBreak()
         let rows: [[(TimerEngine, Preferences)]] = [
-            [(timer(378, thing: text), desk), (timer(1690, thing: text), desk), (closed, desk), (snoozed, desk), (timer(378, rhythm: true), desk)],
-            [(onBreak(1500, 92, rhythm: true, thing: text), desk), (onBreak(0, 92), desk), (onBreak(1500, 371, rhythm: true), desk), (onBreak(0, 371), desk), (early, desk)],
+            [(timer(378), desk), (timer(1690), desk), (closed, desk), (snoozed, desk), (timer(378, rhythm: true), desk)],
+            [(onBreak(1500, 92, rhythm: true), desk), (onBreak(0, 92), desk), (onBreak(1500, 371, rhythm: true), desk), (onBreak(0, 371), desk), (early, desk)],
             [(paused, desk), (until, desk), (call, desk), (timer(378), notice), (timer(1690), notice)],
-            [(timer(378, enough: false), desk), (checked, desk), (timer(378, thing: text), change), (onBreak(0, 92), choose), (timer(378), welcome)],
-            [(timer(378), setup)]
+            [(timer(378), welcome), (timer(378), setup)]
         ]
         for scheme in [ColorScheme.light, .dark] {
             let name = scheme == .light ? "light" : "dark"
