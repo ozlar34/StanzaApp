@@ -94,9 +94,9 @@ Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/s
 
 Stanza is glass over your desktop, with its own colours only where they say something. Oguz chose the break screen and the cards on 1 January 2027 (the design "Meridian & Dusk"). Warm orange is the desk and the one main button, cool blue is the break, grey is a pause. The sign of Stanza is an orange tile with the marks of a kitchen timer and its hand at the top. The same tile is the app icon, the badge of the reminder and the Stream Deck key that asks you to move.
 
-- **The large dial lives in the panel only.** The break screen is the time, a line with one mark for each minute, and one suggestion. Its buttons are in one dock at the foot.
+- **The large dial lives in the panel only.** The break screen is the time, a line with one mark for each minute, and one suggestion. Its buttons are in one dock at the foot, or in two rows on a narrow screen.
 - **A card has two parts:** the words above, a tray with the buttons below, and a thin line between them that runs out with the time.
-- **The break screen** has its own dark sky, so a wallpaper can never turn it grey: cool for a break, warm for a long one, a little lighter when it is over. Its light rises once when a break begins, then it stands still. The words grow with the screen, up to a size that still looks right on a very large one.
+- **The break screen** has its own dark sky, so a wallpaper can never turn it grey: cool for a break, warm for a long one, a little lighter when it is over. Its light rises once each time the break screen appears, then it stands still. The words grow with the screen, up to a size that still looks right on a large one.
 - **When in doubt: fewer things, a bigger title, more air.**
 - **Nothing moves all the time** except the clock: short fades, the fill of a button you hold, and one entrance of about two seconds when a break covers the screen (the light, the time, the line, the words, the buttons). Reduce Motion, Reduce Transparency and Increase Contrast are respected.
 - **Glass needs macOS 26.** Older systems get a blur with a light edge. The cards are nearly solid, so their words are readable over any window.

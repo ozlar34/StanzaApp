@@ -40,7 +40,7 @@ struct BreakScreen: View {
                 Spacer(minLength: unit)
                 // Without buttons the same room stays free at the foot, so the words are in the middle.
                 if complete { clock.padding(.bottom, 5.2 * unit).hidden() }
-                else { dock.padding(.bottom, 5.4 * unit).arrives(arrived, after: 0.85, rise: 3 * unit) }
+                else { dock.padding(.bottom, 5.4 * unit).arrives(arrived, after: 0.7, rise: 3 * unit) }
             }
         }
         .frame(width: size.width, height: size.height)
@@ -72,23 +72,23 @@ struct BreakScreen: View {
             }
             Text(time)
                 .font(.system(size: (upright ? 26.5 : 24.5) * unit)).tracking(-unit).monospacedDigit()
-                .lineLimit(1).frame(height: 23 * unit)
+                .lineLimit(1).minimumScaleFactor(0.5).frame(height: 23 * unit)
                 .offset(x: timeShift)
                 .shadow(color: .black.opacity(0.35), radius: 2 * unit, y: unit)
                 .accessibilityLabel(TimerEngine.spokenTime(model.seconds))
                 .arrives(arrived, after: 0.25, rise: 3 * unit, from: 0.9)
             Meridian(part: Double(model.seconds) / Double(max(1, model.total)), minutes: model.total / 60, accent: accent, unit: unit)
                 .frame(width: min(size.width * (upright ? 0.78 : 0.74), 90 * unit))
-                .arrives(arrived, after: 0.45, rise: 0, from: 0, height: 1)
+                .arrives(arrived, after: 0.45, rise: 0, from: 0.01, height: 1)
                 .padding(.top, 4.4 * unit).padding(.bottom, 6 * unit)
             words(model.cue.title, model.cue.line, title: 7, line: 3.6)
-                .arrives(arrived, after: 0.6, rise: 3 * unit)
+                .arrives(arrived, after: 0.55, rise: 3 * unit)
             if let pending = model.pendingPosture {
                 NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: max(1, unit / 6.5), accent: accent, onToggle: actions.toggleSkip)
                     .padding(.leading, 2 * unit).padding(.trailing, unit).padding(.vertical, unit)
                     .background(Capsule().fill(.white.opacity(0.06))).overlay(Capsule().strokeBorder(edge))
                     .padding(.top, 4.8 * unit)
-                    .arrives(arrived, after: 0.7, rise: 3 * unit)
+                    .arrives(arrived, after: 0.6, rise: 3 * unit)
             }
         }
     }
@@ -140,18 +140,16 @@ struct BreakScreen: View {
 
     // MARK: - The dock
 
-    @ViewBuilder private var dock: some View {
-        if !complete {
-            // One dock on a wide screen. A narrow one has no room for all of it in a row.
-            ViewThatFits(in: .horizontal) {
-                island { skip(hint: true); if middleShown { divider; middle }; divider; length(labelled: true) }
-                VStack(spacing: 10 * foot) {
-                    island { skip(hint: !upright); divider; length(labelled: !upright) }
-                    if middleShown { island { middle.padding(.leading, model.canUndoBreak ? 0 : 8 * foot) } }
-                }
+    private var dock: some View {
+        // One dock on a wide screen. A narrow one has no room for all of it in a row.
+        ViewThatFits(in: .horizontal) {
+            island { skip(hint: true); if middleShown { divider; middle }; divider; length(labelled: true) }
+            VStack(spacing: 10 * foot) {
+                island { skip(hint: !upright); divider; length(labelled: !upright) }
+                if middleShown { island { middle.padding(model.canUndoBreak ? .trailing : .leading, 8 * foot) } }
             }
-            .frame(maxWidth: size.width * 0.94)
         }
+        .frame(maxWidth: size.width * 0.94)
     }
 
     private func island<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

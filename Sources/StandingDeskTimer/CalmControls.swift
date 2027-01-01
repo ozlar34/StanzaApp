@@ -155,10 +155,11 @@ struct SnoozeLabel: View {
     let size: CGFloat
     /// The colour while you hold. Without it the words keep theirs.
     var holding: Color?
+    var alignment = Alignment.leading
 
     var body: some View {
         // Both are always there, so the pills keep their place.
-        ZStack(alignment: .leading) {
+        ZStack(alignment: alignment) {
             Text("Hold to snooze").foregroundStyle(color).opacity(hold.isSnoozing ? 0 : 1)
             Text("Keep holding…").foregroundStyle(holding ?? color).opacity(hold.isSnoozing ? 1 : 0)
         }

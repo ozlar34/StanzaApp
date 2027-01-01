@@ -31,6 +31,26 @@ final class CenteringTests: XCTestCase {
         return CGSize(width: Double(left + right - wide) / 4, height: Double(top + bottom - high) / 4)
     }
 
+    /// The buttons come in last. Until you can see them, a click presses nothing.
+    @MainActor func testAClickDuringTheEntrancePressesNothing() async throws {
+        _ = NSApplication.shared
+        let hold = BreakHold(allowed: { _ in true }, done: { _ in })
+        let host = FirstClickHostingView(rootView: HoldButton(hold: hold, ink: .white))
+        let panel = BreakPanel(frame: NSRect(origin: .zero, size: host.fittingSize))
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let middle = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        panel.deafUntil = .distantFuture
+        try Screen.mouse(.leftMouseDown, middle, in: panel)
+        XCTAssertFalse(hold.isHeld)
+        panel.deafUntil = .distantPast
+        try Screen.mouse(.leftMouseDown, middle, in: panel)
+        XCTAssertTrue(hold.isHeld)
+        try Screen.mouse(.leftMouseUp, middle, in: panel)
+    }
+
     @MainActor func testWordsAreInTheMiddle() throws {
         _ = NSApplication.shared
         let hold = BreakHold(allowed: { _ in true }, done: { _ in })

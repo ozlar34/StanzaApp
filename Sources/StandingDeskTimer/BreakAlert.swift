@@ -158,6 +158,8 @@ final class BreakAlertController {
             host.layer?.allowsGroupOpacity = true
             host.alphaValue = fading ? 0 : 1
             panel.contentView = host
+            // A click that was meant for the app underneath must not press a button you cannot see yet.
+            if fading { panel.deafUntil = Date().addingTimeInterval(entrance ? 0.9 : 0.26) }
             panel.orderFrontRegardless()
             return panel
         }
@@ -366,6 +368,8 @@ final class BreakPanel: NSPanel {
     var onKeyboardLost: () -> Void = {}
     /// While it fades out, it no longer asks for the keyboard.
     var givesKeyboardBack = false
+    /// Clicks before this moment do nothing. The keys work at once.
+    var deafUntil = Date.distantPast
 
     init(frame: NSRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -390,6 +394,7 @@ final class BreakPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .keyDown, .keyUp: _ = onKey(event)
+        case .leftMouseDown where Date() < deafUntil: break
         default: super.sendEvent(event)
         }
     }

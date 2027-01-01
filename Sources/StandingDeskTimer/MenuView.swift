@@ -154,7 +154,7 @@ struct MenuView: View {
                             .help("Start a new \(engine.settings.work)-minute session")
                     }
                 }
-                SnoozeLabel(hold: hold, color: theme.muted, size: 12)
+                SnoozeLabel(hold: hold, color: theme.muted, size: 12, alignment: .center)
                 SnoozePills(hold: hold, minutes: engine.settings.snoozes, ink: theme.ink)
             } else if away && engine.isOvertime {
                 Button("Back to desk") { engine.backToDesk() }.buttonStyle(main).help("Back to desk (⌘1)")
