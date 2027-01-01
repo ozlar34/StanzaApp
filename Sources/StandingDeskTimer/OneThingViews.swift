@@ -8,24 +8,25 @@ struct ThingLabel: View {
     let onCheck: () -> Void
     let onUncheck: () -> Void
     var onEdit: (() -> Void)?
+    var spacing: CGFloat = 8
     @State private var checking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var checked: Bool { done || checking }
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: spacing) {
             Button(action: toggle) {
                 ZStack {
                     if checked {
-                        Circle().fill(theme.accent)
+                        Circle().fill(Theme.cool)
                         Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(theme.ground)
+                            .foregroundStyle(Color(hex: 0x10203A))
                     } else {
-                        Circle().strokeBorder(theme.ring, lineWidth: 1.5)
+                        Circle().strokeBorder(theme.ink.opacity(0.5), lineWidth: 1.3)
                     }
                 }
-                .frame(width: 18, height: 18)
+                .frame(width: 16, height: 16)
                 .padding(4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -50,8 +51,8 @@ struct ThingLabel: View {
 
     private var title: some View {
         Text(text)
-            .font(.system(size: 13.5))
-            .foregroundStyle(checked ? theme.muted : theme.ink)
+            .font(.system(size: 14))
+            .foregroundStyle(checked ? theme.muted : theme.ink.opacity(0.88))
             .strikethrough(checked)
             .multilineTextAlignment(.leading)
             .lineLimit(2).truncationMode(.tail)
@@ -79,17 +80,20 @@ struct ThingField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(theme.muted))
+        TextField("", text: $text)
             .textFieldStyle(.plain)
+            // The system prompt is too faint on glass.
+            .background(alignment: .leading) {
+                if text.isEmpty { Text(placeholder).foregroundStyle(theme.muted).lineLimit(1).accessibilityHidden(true) }
+            }
             .font(.system(size: 14))
             .foregroundStyle(theme.ink)
             .focused($focused)
             .onSubmit(onSubmit)
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 15)
             .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.quiet))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(focused ? theme.main : theme.line).allowsHitTesting(false))
+            .background(Capsule().fill(theme.quiet))
+            .overlay(Capsule().strokeBorder(focused ? AnyShapeStyle(Theme.warm) : AnyShapeStyle(theme.line)).allowsHitTesting(false))
             .accessibilityLabel(placeholder)
             .onAppear { DispatchQueue.main.async { focused = true } }
     }

@@ -61,7 +61,8 @@ extension TimerEngine {
     }
 
     static var defaultStateFileURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let folder = TestCopy.folder { return folder.appendingPathComponent("state.json") }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("StandingDeskTimer/state.json")
     }
 }

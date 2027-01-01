@@ -52,7 +52,10 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var posture: Posture = .sitting
     @Published private(set) var pauseReason: PauseReason?
     @Published private(set) var reminderVisible = false
+    /// An absence that already counted as a break needs no screen.
     @Published private(set) var breakHidden = false
+    /// This break continues without its screen, because Stanza hung while showing it.
+    @Published private(set) var breakUncovered = false
     @Published private(set) var pausedUntil: Date?
     @Published private(set) var snoozed = false
     @Published private(set) var oneThing = OneThing()
@@ -69,7 +72,7 @@ final class TimerEngine: ObservableObject {
     private var idleSince = Date.distantPast
     private var quietUntil: Date?
     // Zero is the first reminder, a positive overtime schedules a silent return,
-    // and nil means the reminder was dismissed.
+    // and nil means the reminder was closed.
     @Published private var nextReminder: Int? = 0
     private let stateFileURL: URL
     var now: () -> Date = Date.init
@@ -84,6 +87,8 @@ final class TimerEngine: ObservableObject {
     var isRunning: Bool { pauseReason == nil }
     var isOvertime: Bool { currentSeconds <= 0 }
     var isBreakDue: Bool { state == .desk && isOvertime }
+    /// Only holding for three seconds ends a running break. After that the next input does.
+    var breakRunning: Bool { state == .away && secondsRemaining(at: now()) > 0 }
     var reminderDismissed: Bool { isBreakDue && nextReminder == nil }
     /// A card or a chime can come with the next tick.
     var isAboutToPrompt: Bool {
@@ -150,9 +155,10 @@ final class TimerEngine: ObservableObject {
         saveState()
     }
 
+    /// One press of the Stream Deck key. It cannot end a running break: see BreakHold.
     func keyPress() {
         if deskDeadlineReached { takeBreak() }
-        else if state == .away { backToDesk() }
+        else if state == .away { if !breakRunning { backToDesk() } }
         else if isRunning { pause() }
         else { start() }
     }
@@ -191,6 +197,7 @@ final class TimerEngine: ObservableObject {
         deadline = end.addingTimeInterval(Double(minutes * 60 - intervalSeconds))
         intervalSeconds = minutes * 60
         currentSeconds = secondsRemaining(at: now())
+        breakHidden = false
         saveState()
     }
 
@@ -219,10 +226,9 @@ final class TimerEngine: ObservableObject {
         saveState()
     }
 
-    func showBreakTimer() {
-        guard state == .away, breakHidden else { return }
-        breakHidden = false
-        saveState()
+    func uncoverBreak() {
+        guard state == .away else { return }
+        breakUncovered = true
     }
 
     func backToDesk() {
@@ -244,6 +250,7 @@ final class TimerEngine: ObservableObject {
     private func begin(_ mode: TimerState, seconds: Int, interval: Int? = nil, hidden: Bool = false) {
         activeMode = mode
         breakHidden = hidden
+        breakUncovered = false
         resetClock(seconds, interval: interval)
         reconcilePause()
         saveState()
@@ -271,6 +278,7 @@ final class TimerEngine: ObservableObject {
 
     func restartTimer() {
         let seconds = activeMode == .away ? intervalSeconds : Self.deskDuration
+        breakHidden = false
         if activeMode == .desk { sessionCompleted = false }
         resetClock(seconds, interval: seconds)
         if isRunning { deadline = now().addingTimeInterval(Double(seconds)) }
@@ -285,10 +293,10 @@ final class TimerEngine: ObservableObject {
         saveState()
     }
 
+    /// Silences the reminder for this interval. A break has nothing to close.
     func dismiss() {
-        if state == .away { breakHidden = true }
-        else if reminderVisible { nextReminder = nil }
-        else { return }
+        guard state == .desk, reminderVisible else { return }
+        nextReminder = nil
         reminderVisible = false
         saveState()
     }
@@ -507,7 +515,8 @@ final class TimerEngine: ObservableObject {
         currentSeconds = saved.currentSeconds
         intervalSeconds = saved.intervalSeconds ?? (activeMode == .away ? Self.awayDuration : Self.deskDuration)
         snoozed = saved.snoozed ?? false
-        breakHidden = saved.breakHidden ?? false
+        // Older versions could hide a running break.
+        breakHidden = (saved.breakHidden ?? false) && saved.currentSeconds <= 0
         isLongBreak = saved.isLongBreak ?? false
         pendingPosture = newDay ? nil : saved.pendingPosture
         skipNextSwitch = newDay ? false : (saved.skipNextSwitch ?? false)

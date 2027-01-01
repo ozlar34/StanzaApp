@@ -46,7 +46,7 @@ extension TimerEngine {
             }
             return isLongBreak ? "Long break remaining" : "Break remaining"
         }
-        if reminderDismissed { return "Reminder dismissed" }
+        if reminderDismissed { return "Reminder closed" }
         if isBreakDue { return "Time to move" }
         return snoozed ? "Reminder in" : "Next break in"
     }
@@ -62,6 +62,26 @@ extension TimerEngine {
         let t = seconds.magnitude
         let minutes = String(format: "%02d:%02d", Int(t / 60 % 60), Int(t % 60))
         return t < 3600 ? minutes : "\(t / 3600):" + minutes
+    }
+
+    /// The large clocks: "18:42", "3:28", "1:02:03". The menu bar keeps the leading zero for a steady width.
+    static func short(_ seconds: Int) -> String {
+        let t = seconds.magnitude
+        return t < 600 ? "\(t / 60):" + String(format: "%02d", Int(t % 60)) : clock(seconds)
+    }
+
+    /// The line under "Time to move". Whole minutes, so it changes once a minute.
+    /// The small card only has room for the first half.
+    static func reminderLine(over: Int, interval: Int, snoozed: Bool, longBreak: Bool, brief: Bool = false) -> String {
+        func words(_ m: Int) -> String {
+            if m < 60 { return snoozed ? "\(m) min" : m == 1 ? "1 minute" : "\(m) minutes" }
+            return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
+        }
+        let late = max(0, over) / 60
+        let first = !snoozed ? words(interval / 60 + late) + " at your desk."
+            : late == 0 ? "Your snooze is over." : words(late) + " past your snooze."
+        if brief && !longBreak { return first }
+        return first + (longBreak ? " Take a long break." : " A short walk helps.")
     }
 
     /// How long ago a phase ended, in words: "just now", "3 min ago", "1 h 5 min ago".

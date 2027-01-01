@@ -134,7 +134,7 @@ final class OneThingTests: XCTestCase {
     @MainActor func testTypingEditingKeysAndReturn() async throws {
         _ = NSApplication.shared
         let preferences = Preferences()
-        let panel = MenuPanel(contentRect: NSRect(origin: .zero, size: MenuView.size),
+        let panel = MenuPanel(contentRect: NSRect(origin: .zero, size: MenuView.windowSize),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: preferences))
         panel.orderFrontRegardless()
@@ -185,7 +185,7 @@ final class OneThingTests: XCTestCase {
 
     @MainActor func testTextPointerAndCheckCircleClick() async throws {
         _ = NSApplication.shared
-        let panel = MenuPanel(contentRect: NSRect(origin: .zero, size: MenuView.size),
+        let panel = MenuPanel(contentRect: NSRect(origin: .zero, size: MenuView.windowSize),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         let host = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: Preferences()))
         panel.contentView = host
@@ -193,18 +193,14 @@ final class OneThingTests: XCTestCase {
         panel.makeKey()
         defer { panel.orderOut(nil); panel.contentView = nil }
         try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertTrue(panel.isOverText(at: NSPoint(x: 150, y: MenuView.size.height - 268)))
-        XCTAssertFalse(panel.isOverText(at: NSPoint(x: 80, y: MenuView.size.height - 313)))
+        let field = try XCTUnwrap(Screen.element("Something you can finish", in: panel))
+        let start = try XCTUnwrap(Screen.element("Start 25 min", in: panel))
+        XCTAssertTrue(panel.isOverText(at: field.center))
+        XCTAssertFalse(panel.isOverText(at: start.center))
 
         engine.startThing("Draft")
         try await Task.sleep(nanoseconds: 300_000_000)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let click = try XCTUnwrap(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: 119, y: MenuView.size.height - 263), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            panel.sendEvent(click)
-        }
+        try Screen.click(try XCTUnwrap(Screen.element("Mark as done", in: panel)).center, in: panel)
         XCTAssertEqual(engine.oneThing.current, "Draft", "The check shows before the thing is replaced")
         try await Task.sleep(nanoseconds: 900_000_000)
         XCTAssertEqual(engine.oneThing.finished, "Draft")

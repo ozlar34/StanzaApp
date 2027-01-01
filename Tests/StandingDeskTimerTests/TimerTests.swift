@@ -245,26 +245,30 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(engine.state, .desk)
     }
 
-    func testShortWalkAndHiddenBreak() {
+    func testRunningBreakCannotBeHidden() throws {
         engine.takeBreak()
         engine.dismiss()
+        XCTAssertFalse(engine.breakHidden)
         advance(20)
+        engine.saveState()
+        // Older versions could hide the card of a running break, and saved that.
+        let file = directory.appendingPathComponent("state.json")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["breakHidden"] = true
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
         reload()
-        XCTAssertTrue(engine.breakHidden)
+        XCTAssertEqual(CardModel.visibleKind(for: engine), .onBreak)
         XCTAssertEqual(engine.currentSeconds, 280)
-        engine.backToDesk()
-        XCTAssertEqual(engine.currentSeconds, 1500)
     }
 
-    func testRelaunchAfterLongAbsenceEndsHiddenBreak() {
+    func testRelaunchAfterLongAbsenceEndsBreak() {
         engine.setPosture(.standing)
         engine.takeBreak()
-        engine.dismiss()
         date.addTimeInterval(300)
         reload()
         XCTAssertEqual(engine.state, .desk)
         XCTAssertEqual(engine.posture, .standing)
-        XCTAssertFalse(engine.breakHidden)
+        XCTAssertNil(CardModel.visibleKind(for: engine))
         XCTAssertEqual(engine.currentSeconds, 1500)
         advance(1500)
         XCTAssertTrue(engine.reminderVisible)
@@ -351,12 +355,19 @@ final class TimerTests: XCTestCase {
         XCTAssertTrue(engine.reminderVisible)
     }
 
-    func testStreamDeckUsesDeadlineBetweenTicks() {
+    func testStreamDeckPressUsesDeadlineBetweenTicks() {
         advance(1499.5)
         date.addTimeInterval(0.6)
         engine.keyPress()
         XCTAssertEqual(engine.state, .away)
         XCTAssertFalse(engine.canUndoBreak)
+        // A press does not end a running break, up to its last second.
+        engine.keyPress()
+        XCTAssertEqual(engine.state, .away)
+        date.addTimeInterval(298.5)
+        engine.keyPress()
+        XCTAssertEqual(engine.state, .away)
+        date.addTimeInterval(2)
         engine.keyPress()
         XCTAssertEqual(engine.state, .desk)
         engine.keyPress()
@@ -658,23 +669,19 @@ final class TimerTests: XCTestCase {
         XCTAssertFalse(engine.canUndoBreak)
     }
 
-    func testShowHiddenTimerKeepsDeadlineAndRespectsMeetings() {
+    func testCallAndPauseClearTheScreenAndTheBreakGoesOnAfter() {
         engine.takeBreak()
-        let deadline = engine.deadline
-        engine.dismiss()
         advance(22)
-        engine.showBreakTimer()
-        XCTAssertFalse(engine.breakHidden)
-        XCTAssertEqual(engine.deadline, deadline)
-        reload()
-        XCTAssertFalse(engine.breakHidden)
-        engine.dismiss()
         engine.setMeeting(true)
-        engine.showBreakTimer()
-        XCTAssertTrue(engine.breakHidden)
+        XCTAssertNil(CardModel.visibleKind(for: engine))
+        advance(600)
         engine.setMeeting(false)
-        engine.showBreakTimer()
-        XCTAssertFalse(engine.breakHidden)
+        XCTAssertEqual(CardModel.visibleKind(for: engine), .onBreak)
+        XCTAssertEqual(engine.currentSeconds, 278)
+        engine.pause()
+        XCTAssertNil(CardModel.visibleKind(for: engine))
+        engine.start()
+        XCTAssertEqual(CardModel.visibleKind(for: engine), .onBreak)
         XCTAssertEqual(engine.currentSeconds, 278)
     }
 
@@ -683,7 +690,7 @@ final class TimerTests: XCTestCase {
         engine.dismiss()
         reload()
         XCTAssertTrue(engine.reminderDismissed)
-        XCTAssertEqual(engine.caption, "Reminder dismissed")
+        XCTAssertEqual(engine.caption, "Reminder closed")
         engine.snooze()
         XCTAssertFalse(engine.reminderDismissed)
         advance(300)
@@ -719,10 +726,8 @@ final class TimerTests: XCTestCase {
             try XCTUnwrap(commands.first { $0.key == key }).perform()
         }
         try run("1")
-        try run(".")
-        XCTAssertTrue(engine.breakHidden)
-        try run(".")
-        XCTAssertFalse(engine.breakHidden)
+        XCTAssertEqual(engine.state, .away)
+        XCTAssertEqual(PanelCommand.available(for: engine).map(\.title), ["Undo break", "Pause"], "No quick way back")
         try run("z")
         XCTAssertEqual(engine.state, .desk)
         try run("p")
@@ -734,8 +739,15 @@ final class TimerTests: XCTestCase {
         try run("5")
         XCTAssertEqual(engine.currentSeconds, 300)
         advance(300)
-        XCTAssertNil(PanelCommand.available(for: engine).first { $0.key == "2" })
-        XCTAssertEqual(engine.postureAction, "Stand up")
+        try run("1")
+        advance(300, idle: 300)
+        // An entry from a menu that stayed open must not end the next break.
+        let back = try XCTUnwrap(PanelCommand.available(for: engine).first { $0.title == "Back to desk" })
+        back.perform()
+        XCTAssertEqual(engine.state, .desk)
+        engine.takeBreak()
+        back.perform()
+        XCTAssertEqual(engine.state, .away)
     }
 
     func testSitStandRhythmThreeSitOneStandAndPomodoroLongBreak() {
@@ -926,7 +938,7 @@ final class TimerTests: XCTestCase {
         XCTAssertFalse(closed)
         XCTAssertTrue(try press("\u{1B}", flags: [], repeating: true))
         XCTAssertFalse(closed)
-        preferences.page = .preview
+        preferences.page = .choose
         XCTAssertFalse(try press("1"))
         XCTAssertTrue(try press("\u{1B}", flags: []))
         XCTAssertFalse(try press("5", flags: []))

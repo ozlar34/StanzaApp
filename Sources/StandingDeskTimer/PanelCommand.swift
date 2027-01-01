@@ -1,7 +1,7 @@
 import AppKit
 
-/// The nonactivating panel handles these keys locally. The options menu shows
-/// the same commands so shortcuts and their availability stay in sync.
+/// The keys of the focused panel. The menus and the settings window list the
+/// same commands, so shortcuts and their availability stay in sync.
 struct PanelCommand: Identifiable {
     let title: String
     let key: String
@@ -22,24 +22,26 @@ struct PanelCommand: Identifiable {
             if !event.isARepeat {
                 switch preferences.page {
                 case .setup: preferences.page = .welcome
-                case .choose, .change, .preview, .rhythm: preferences.page = .timer
+                case .choose, .change: preferences.page = .timer
                 case .welcome, .timer: close()
                 }
             }
             return true
         }
-        guard preferences.page == .timer,
-              !isEditingThing(engine: engine, preferences: preferences),
-              event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-              let key = event.charactersIgnoringModifiers?.lowercased(),
-              let command = available(for: engine).first(where: { $0.key == key }) else { return false }
-        if !event.isARepeat {
-            preferences.page = .timer
-            command.perform()
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+              let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        if key == ",", preferences.page != .welcome, preferences.page != .setup {
+            if !event.isARepeat { preferences.openSettings?() }
+            return true
         }
+        guard preferences.page == .timer, !isEditingThing(engine: engine, preferences: preferences) else { return false }
+        // Still holding ⌘1 from starting the break is no wrong key, so no warning sound.
+        guard let command = available(for: engine).first(where: { $0.key == key }) else { return event.isARepeat }
+        if !event.isARepeat { command.perform() }
         return true
     }
 
+    /// A running break offers no way back here. That takes three seconds: see BreakHold.
     static func available(for engine: TimerEngine) -> [PanelCommand] {
         var commands: [PanelCommand] = []
         func add(_ title: String, _ key: String, _ perform: @escaping () -> Void) {
@@ -49,16 +51,14 @@ struct PanelCommand: Identifiable {
         case .paused:
             add(engine.pauseReason == .meeting ? "Resume now" : "Resume", "1", engine.start)
         case .desk:
-            add("Break", "1", engine.takeBreak)
+            add("Start break", "1", engine.takeBreak)
             if engine.isBreakDue {
                 add("Snooze for 5 min", "5") { engine.snooze() }
-                if engine.reminderVisible { add("Dismiss reminder", ".", engine.dismiss) }
+                if engine.reminderVisible { add("Close reminder", ".", engine.dismiss) }
             }
         case .away:
-            add("Back to desk", "1", engine.backToDesk)
+            if !engine.breakRunning { add("Back to desk", "1") { if !engine.breakRunning { engine.backToDesk() } } }
             if engine.canUndoBreak { add("Undo break", "z", engine.undoBreak) }
-            if engine.breakHidden { add("Show break timer", ".", engine.showBreakTimer) }
-            else { add("Hide break timer", ".", engine.dismiss) }
         }
         if engine.isRunning { add("Pause", "p") { engine.pause() } }
         return commands

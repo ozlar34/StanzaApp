@@ -2,383 +2,362 @@ import XCTest
 import SwiftUI
 @testable import StandingDeskTimer
 
+/// The real views: every button reacts where it is drawn, and every state can be drawn.
 final class AppearanceTests: XCTestCase {
-    /// One click on a snooze time in the real card at both sizes.
-    @MainActor func testSnoozeClicks() async throws {
+    private var now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12))!
+    private let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    override func tearDown() { try? FileManager.default.removeItem(at: temporary) }
+
+    private func timer(_ elapsed: Double = 0, rhythm: Bool = false, thing: String? = nil, enough: Bool = true) -> TimerEngine {
+        let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent(UUID().uuidString))
+        engine.now = { [unowned self] in self.now }
+        engine.restoreState()
+        if rhythm { engine.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true) }
+        if let thing { engine.startThing(thing) } else if enough { engine.setEnoughForToday(true) }
+        now.addTimeInterval(elapsed)
+        engine.tick()
+        return engine
+    }
+
+    private func onBreak(_ desk: Double, _ away: Double, rhythm: Bool = false, thing: String? = nil) -> TimerEngine {
+        let engine = timer(desk, rhythm: rhythm, thing: thing)
+        engine.takeBreak()
+        now.addTimeInterval(away)
+        engine.tick(idle: 1000)
+        return engine
+    }
+
+    // MARK: - Clicks
+
+    @MainActor private func show<V: View>(_ view: V) async throws -> CardPanel {
+        let host = FirstClickHostingView(rootView: view)
+        let panel = CardPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        try await Task.sleep(nanoseconds: 250_000_000)
+        return panel
+    }
+
+    /// One click in the middle, and one close to each end of the drawn button.
+    @MainActor private func click(_ label: String, in panel: NSWindow, line: UInt = #line, _ worked: () -> Bool) async throws {
+        for part in [0.5, 0.06, 0.94] {
+            try await Task.sleep(nanoseconds: 60_000_000) // The view follows a change of the test itself.
+            let button = try XCTUnwrap(Screen.element(label, in: panel),
+                                       "\(label) is missing in \(Screen.elements(in: panel).map(\.label))", line: line)
+            try Screen.click(NSPoint(x: button.frame.minX + button.frame.width * part, y: button.frame.midY), in: panel)
+            try await Task.sleep(nanoseconds: 120_000_000)
+            XCTAssertTrue(worked(), "\(label) at \(part)", line: line)
+        }
+    }
+
+    @MainActor func testEveryButtonOfTheCardsWorksWhereItIsDrawn() async throws {
         _ = NSApplication.shared
         for compact in [false, true] {
             let model = CardModel()
             model.compact = compact
-            model.show(.reminder, seconds: 0)
-            var minutes: [Int] = []
-            var breaks = 0
-            let host = FirstClickHostingView(rootView: BreakCardView(
-                model: model, onBreak: { breaks += 1 }, onSnooze: { minutes.append($0) },
-                onBack: {}, onClose: {}))
-            let size = compact ? BreakAlertController.compactSize : BreakAlertController.cardSize
-            XCTAssertEqual(host.fittingSize, size)
-            let panel = CardPanel(contentRect: NSRect(origin: .zero, size: size),
-                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            panel.contentView = host
-            panel.orderFrontRegardless()
-            defer { panel.orderOut(nil); panel.contentView = nil }
-            let edge: CGFloat = compact ? 15 : 18
-            let width = size.width - 2 * edge
-            func click(_ x: CGFloat, _ y: CGFloat = 17) async throws {
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                        with: type, location: NSPoint(x: edge + x, y: edge + y), modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
-                }
-                try await Task.sleep(nanoseconds: 300_000_000)
+            model.pointed = true
+            model.thing.choose("Draft", at: now)
+            var log: [String] = []
+            func logged(_ entry: String) -> () -> Bool { { defer { log = [] }; return log == [entry] } }
+            let actions = CardActions(start: { log.append("start") }, snooze: { log.append("snooze \($0)") },
+                                      length: { log.append("length \($0)") }, close: { log.append("close") },
+                                      undo: { log.append("undo") }, check: { log.append("check") },
+                                      toggleSkip: { log.append("skip") })
+            let hold = BreakHold(allowed: { true }, done: {})
+            var panel = try await show(CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
+            XCTAssertEqual(panel.frame.width, (compact ? CardView.cornerWidth : CardView.width) + 2 * Glass.shadowRoom)
+            try await click("Start break", in: panel, logged("start"))
+            for minutes in [5, 10, 15] { try await click("Snooze for \(minutes) minutes", in: panel, logged("snooze \(minutes)")) }
+            try await click("Close reminder", in: panel, logged("close"))
+            try Screen.click(try XCTUnwrap(Screen.element("Mark as done", in: panel)).center, in: panel)
+            try await Task.sleep(nanoseconds: 800_000_000)
+            XCTAssertEqual(log, ["check"])
+            log = []
+            model.pointed = false
+            try await Task.sleep(nanoseconds: 300_000_000)
+            panel.orderOut(nil)
+
+            model.kind = .onBreak
+            model.seconds = 290
+            model.total = 300
+            model.pendingPosture = .standing
+            model.canUndoBreak = true
+            if !compact {
+                let size = CGSize(width: 1440, height: 900)
+                panel = try await show(BreakScreen(model: model, hold: hold, size: size, actions: actions))
+                XCTAssertEqual(panel.frame.size, size)
+            } else {
+                panel = try await show(CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
             }
-            try await Task.sleep(nanoseconds: 200_000_000)
-            for part in [1.0, 3, 5] { try await click(width * part / 6) }
-            XCTAssertEqual(minutes, [5, 10, 15])
-            try await click(width / 4, compact ? 80 : 84)
-            XCTAssertEqual(breaks, 1)
+            try await click("Undo break", in: panel, logged("undo"))
+            try await click("Stay sitting", in: panel, logged("skip"))
+            for minutes in [2, 5, 15] { try await click("Break for \(minutes) minutes", in: panel, logged("length \(minutes)")) }
+            hold.pointerIsDown = { true }
+            let skip = try XCTUnwrap(Screen.element("Skip break", in: panel))
+            for part in [0.5, 0.04, 0.96] {
+                let point = NSPoint(x: skip.frame.minX + skip.frame.width * part, y: skip.center.y)
+                try Screen.mouse(.leftMouseDown, point, in: panel)
+                XCTAssertEqual(hold.source, .pointer, "at \(part)")
+                try Screen.mouse(.leftMouseUp, point, in: panel)
+                XCTAssertFalse(hold.isHeld)
+            }
+            XCTAssertEqual(log, [])
+            panel.orderOut(nil)
         }
     }
 
-    @MainActor func testDimBackdropFollowsCardAndCornerStyle() async throws {
+    @MainActor func testEveryButtonOfThePanelWorksWhereItIsDrawn() async throws {
         _ = NSApplication.shared
-        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        var now = Date()
-        let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent("state.json"))
-        engine.now = { now }
-        engine.restoreState()
         let preferences = Preferences()
-        let savedCorner = preferences.corner
-        defer { preferences.corner = savedCorner }
-        preferences.corner = false
-
-        let controller = BreakAlertController(engine: engine, preferences: preferences)
-        XCTAssertTrue(controller.backdrops.isEmpty)
-
-        now.addTimeInterval(1505)
-        engine.tick()
-        try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(controller.backdrops.count, NSScreen.screens.count)
-        for backdrop in controller.backdrops {
-            XCTAssertTrue(backdrop.ignoresMouseEvents)
-            XCTAssertEqual(backdrop.sharingType, .none)
-            XCTAssertEqual(backdrop.contentView?.alphaValue ?? -1, 0.34, accuracy: 0.001)
+        func open(_ engine: TimerEngine, _ hold: BreakHold? = nil) async throws -> CardPanel {
+            try await show(MenuView(engine: engine, preferences: preferences, hold: hold))
         }
-
-        engine.takeBreak()
-        try await Task.sleep(nanoseconds: 100_000_000)
-        for backdrop in controller.backdrops {
-            XCTAssertEqual(backdrop.contentView?.alphaValue ?? -1, 0.24, accuracy: 0.001)
+        // Each click gets the same start: the state is put back after it.
+        func check(_ label: String, _ engine: TimerEngine, _ panel: NSWindow, line: UInt = #line,
+                   reset: @escaping () -> Void, _ worked: @escaping () -> Bool) async throws {
+            try await click(label, in: panel, line: line) { defer { reset() }; return worked() }
         }
+        let desk = timer(300)
+        var panel = try await open(desk)
+        XCTAssertEqual(panel.frame.size, MenuView.windowSize)
+        try await check("Pause", desk, panel, reset: desk.start) { desk.pauseReason == .manual }
+        try await check("Start break", desk, panel, reset: desk.undoBreak) { desk.state == .away }
+        try await check("Choose one thing for today", desk, panel, reset: { desk.setEnoughForToday(true) }) { !desk.oneThing.enough }
+        XCTAssertNotNil(Screen.element("More actions and settings", in: panel))
+        panel.orderOut(nil)
 
-        engine.backToDesk()
-        try await Task.sleep(nanoseconds: 600_000_000)
-        XCTAssertTrue(controller.backdrops.isEmpty)
+        let paused = timer(300)
+        paused.pause()
+        panel = try await open(paused)
+        try await check("Resume", paused, panel, reset: { paused.pause() }) { paused.isRunning }
+        panel.orderOut(nil)
 
-        preferences.corner = true
-        now.addTimeInterval(1505)
-        engine.tick()
+        let call = timer(300)
+        call.setMeeting(true)
+        panel = try await open(call)
+        try await check("Resume now", call, panel, reset: { call.setMeeting(false); call.setMeeting(true) }) { call.isRunning }
+        panel.orderOut(nil)
+
+        let due = timer(1600)
+        due.dismiss()
+        panel = try await open(due)
+        func again() { due.restartTimer(); now.addTimeInterval(1600); due.tick(); due.dismiss() }
+        for minutes in [5, 10, 15] {
+            try await check("Snooze for \(minutes) minutes", due, panel, reset: again) { due.snoozed && due.intervalSeconds == minutes * 60 }
+        }
+        try await check("Start break", due, panel, reset: { due.backToDesk(); again() }) { due.state == .away }
+        try await check("Restart 25", due, panel, reset: again) { due.currentSeconds == 1500 }
+        panel.orderOut(nil)
+
+        let early = timer(300, rhythm: true)
+        early.takeBreak()
+        let hold = BreakHold(engine: early)
+        hold.pointerIsDown = { true }
+        panel = try await open(early, hold)
+        try await check("Undo break", early, panel, reset: early.takeBreak) { early.state == .desk }
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertTrue(controller.backdrops.isEmpty)
-        engine.dismiss()
-        try await Task.sleep(nanoseconds: 600_000_000)
+        let skip = try XCTUnwrap(Screen.element("Skip break", in: panel)).center
+        try Screen.click(skip, in: panel)
+        XCTAssertEqual(early.state, .away)
+        try Screen.mouse(.leftMouseDown, skip, in: panel)
+        XCTAssertEqual(hold.source, .pointer)
+        hold.cancel()
+        panel.orderOut(nil)
+
+        let switching = onBreak(1500, 30, rhythm: true)
+        panel = try await open(switching)
+        try await check("Stay sitting", switching, panel, reset: switching.toggleSkipNextSwitch) { switching.skipNextSwitch }
+        panel.orderOut(nil)
+
+        let over = onBreak(0, 320)
+        panel = try await open(over)
+        try await check("Back to desk", over, panel, reset: { over.takeBreak(); self.now.addTimeInterval(320); over.tick(idle: 1000) }) {
+            over.state == .desk
+        }
+        panel.orderOut(nil)
+
+        // The forms.
+        let asking = timer(300, enough: false)
+        panel = try await open(asking)
+        try await check("Not today", asking, panel, reset: { asking.setEnoughForToday(false) }) { asking.oneThing.enough }
+        preferences.draft = "Draft"
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try Screen.click(try XCTUnwrap(Screen.element("Start 25 min", in: panel)).center, in: panel)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(asking.oneThing.current, "Draft")
+        try await check("Draft", asking, panel, reset: { preferences.page = .timer }) { preferences.page == .change }
+        preferences.page = .change
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await check("Cancel", asking, panel, reset: { preferences.page = .change }) { preferences.page == .timer }
+        try await check("Save", asking, panel, reset: { preferences.page = .change }) { preferences.page == .timer }
+        asking.checkThing()
+        preferences.page = .timer
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await check("Enough for today", asking, panel, reset: { asking.setEnoughForToday(false) }) { asking.oneThing.enough }
+        panel.orderOut(nil)
+
+        preferences.page = .welcome
+        panel = try await open(desk)
+        try await check("Use defaults", desk, panel, reset: { preferences.page = .welcome }) { preferences.page == .timer }
+        try await check("Choose reminder", desk, panel, reset: { preferences.page = .welcome }) { preferences.page == .setup }
+        preferences.page = .setup
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await check("Back", desk, panel, reset: { preferences.page = .setup }) { preferences.page == .welcome }
+        try await check("Get started", desk, panel, reset: { preferences.page = .setup }) { preferences.page == .timer }
+        preferences.page = .timer
+        preferences.notice = .message("Test")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await check("Close notice", desk, panel, reset: { preferences.notice = .message("Test") }) { preferences.notice == nil }
+        panel.orderOut(nil)
     }
 
-    func testWordsAreReadableOnEverySurface() throws {
-        func light(_ color: Color) throws -> Double {
-            let rgb = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
-            func channel(_ c: CGFloat) -> Double { c <= 0.03928 ? Double(c) / 12.92 : pow((Double(c) + 0.055) / 1.055, 2.4) }
-            return 0.2126 * channel(rgb.redComponent) + 0.7152 * channel(rgb.greenComponent) + 0.0722 * channel(rgb.blueComponent)
-        }
-        func contrast(_ a: Color, _ b: Color) throws -> Double {
-            let (x, y) = (try light(a), try light(b))
-            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
-        }
+    // MARK: - Words
+
+    private func light(_ rgb: SIMD3<Double>) -> Double {
+        func channel(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * channel(rgb.x) + 0.7152 * channel(rgb.y) + 0.0722 * channel(rgb.z)
+    }
+
+    private func contrast(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        let (x, y) = (light(a), light(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    /// The colour that is left when `color` lies on `ground`.
+    private func laid(_ color: Color, on ground: SIMD3<Double>) throws -> SIMD3<Double> {
+        let c = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+        let top = SIMD3(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
+        return top * Double(c.alphaComponent) + ground * (1 - Double(c.alphaComponent))
+    }
+
+    func testWordsAreReadable() throws {
         for scheme in [ColorScheme.light, .dark] {
-            for alert in [false, true] {
-                let theme = Theme.of(scheme, alert: alert)
-                for words in [theme.ink, theme.muted] { XCTAssertGreaterThanOrEqual(try contrast(words, theme.ground), 4.5) }
-                XCTAssertGreaterThanOrEqual(try contrast(theme.ring, theme.ground), 3)
-                XCTAssertGreaterThanOrEqual(try contrast(theme.mainText, theme.main), 4.5)
-                XCTAssertGreaterThanOrEqual(try contrast(theme.quietText, theme.quiet), 4.5)
+            let theme = Theme.of(scheme)
+            let ground = try laid(theme.ground, on: .zero)
+            for words in [theme.ink, theme.muted] {
+                XCTAssertGreaterThanOrEqual(contrast(try laid(words, on: ground), ground), 4.5)
+            }
+            let button = try laid(theme.quiet, on: ground)
+            XCTAssertGreaterThanOrEqual(contrast(try laid(theme.ink, on: button), button), 4.5)
+        }
+        for color in Theme.strongColors {
+            XCTAssertGreaterThanOrEqual(contrast(SIMD3(1, 1, 1), try laid(color, on: .zero)), 4.5, "Increase Contrast")
+        }
+        // The break screen, in the middle where the words are.
+        let still = try XCTUnwrap(Glow.still)
+        let picture = NSBitmapImageRep(cgImage: still)
+        for x in stride(from: still.width / 5, to: still.width * 4 / 5, by: 8) {
+            for y in stride(from: still.height / 4, to: still.height * 3 / 4, by: 8) {
+                let c = try XCTUnwrap(picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                let ground = SIMD3(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
+                for words in [Color.white, Color(hex: 0xCCD6FF), Color(hex: 0xFF9E8F)] {
+                    XCTAssertGreaterThanOrEqual(contrast(try laid(words, on: ground), ground), 3, "Large words at \(x), \(y)")
+                }
             }
         }
     }
 
-    /// Set STANZA_PREVIEWS to an existing directory to export the real SwiftUI views.
+    func testReminderLine() {
+        func line(_ over: Int, interval: Int = 1500, snoozed: Bool = false, long: Bool = false, brief: Bool = false) -> String {
+            TimerEngine.reminderLine(over: over, interval: interval, snoozed: snoozed, longBreak: long, brief: brief)
+        }
+        XCTAssertEqual(line(0), "25 minutes at your desk. A short walk helps.")
+        XCTAssertEqual(line(119), "26 minutes at your desk. A short walk helps.")
+        XCTAssertEqual(line(119, brief: true), "26 minutes at your desk.")
+        XCTAssertEqual(line(2100), "1 h at your desk. A short walk helps.")
+        XCTAssertEqual(line(4000), "1 h 31 min at your desk. A short walk helps.")
+        XCTAssertEqual(line(10, interval: 300, snoozed: true), "Your snooze is over. A short walk helps.")
+        XCTAssertEqual(line(130, interval: 300, snoozed: true), "2 min past your snooze. A short walk helps.")
+        XCTAssertEqual(line(0, long: true), "25 minutes at your desk. Take a long break.")
+    }
+
+    // MARK: - Menu bar
+
+    func testMenuBarRingFollowsTheClock() {
+        XCTAssertEqual(MenuBarIcon(engine: timer(0)), MenuBarIcon(.desk, fraction: 1))
+        XCTAssertEqual(MenuBarIcon(engine: timer(750)), MenuBarIcon(.desk, fraction: 0.5))
+        XCTAssertEqual(MenuBarIcon(engine: timer(1510)).kind, .due)
+        XCTAssertEqual(MenuBarIcon(engine: onBreak(0, 150)), MenuBarIcon(.away, fraction: 0.5))
+        XCTAssertEqual(MenuBarIcon(engine: onBreak(0, 320)).kind, .done)
+        let paused = timer(750)
+        paused.pause()
+        XCTAssertEqual(MenuBarIcon(engine: paused), MenuBarIcon(.paused, fraction: 0.5))
+        let call = timer(750)
+        call.setMeeting(true)
+        XCTAssertEqual(MenuBarIcon(engine: call).kind, .call)
+        // One drawing for 25 seconds, not one each second.
+        XCTAssertEqual(MenuBarIcon(engine: timer(751)), MenuBarIcon(engine: timer(774)))
+        // Seven signs that differ in shape, all templates of one size.
+        let images = [MenuBarIcon(.desk, fraction: 0.5), .init(.due), .init(.away, fraction: 0.5), .init(.done), .init(.paused, fraction: 0.5), .init(.call)].map { $0.image() }
+        XCTAssertEqual(Set(images.map { $0.tiffRepresentation }).count, images.count)
+        for image in images {
+            XCTAssertTrue(image.isTemplate)
+            XCTAssertEqual(image.size, NSSize(width: 19, height: 18))
+            XCTAssertNotNil(image.accessibilityDescription)
+        }
+    }
+
+    // MARK: - Pictures
+
+    /// Draws every state once. Set STANZA_PREVIEWS to a folder to keep the pictures.
+    /// A view that is drawn outside the screen has no blur, so the glass looks flat there.
     @MainActor func testAppearance() throws {
         _ = NSApplication.shared
-        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        let preferences = Preferences()
-        var now = Date()
-        func timer(_ elapsed: Double) -> TimerEngine {
-            let engine = TimerEngine(stateFileURL: temporary.appendingPathComponent(UUID().uuidString))
-            engine.now = { now }
-            engine.restoreState()
-            now.addTimeInterval(elapsed)
-            engine.tick()
-            return engine
-        }
-        let working = timer(378)
-        let due = timer(1514)
-        let standing = timer(0)
-        standing.setPosture(.standing)
-        now.addTimeInterval(1550)
-        standing.tick()
-        let call = timer(176)
-        call.setMeeting(true)
-        let overdueCall = timer(1514)
-        overdueCall.setMeeting(true)
-        let timed = timer(450)
-        timed.pause(minutes: 15)
-        let manual = timer(378)
-        manual.pause()
-        let pausedBreak = timer(0)
-        pausedBreak.takeBreak()
-        now.addTimeInterval(92)
-        pausedBreak.pause()
-        let finished = timer(0)
-        finished.takeBreak()
-        now.addTimeInterval(371)
-        finished.tick(idle: 100)
-        let walk = timer(0)
-        walk.takeBreak()
-        now.addTimeInterval(92)
-        walk.tick()
-        let intro = Preferences()
-        intro.page = .welcome
-        let setup = Preferences()
+        let desk = Preferences(), choose = Preferences(), change = Preferences(), welcome = Preferences(), setup = Preferences(), notice = Preferences()
+        choose.page = .choose
+        change.page = .change
+        welcome.page = .welcome
         setup.page = .setup
-        let welcomeNotice = Preferences()
-        welcomeNotice.page = .welcome
-        welcomeNotice.notice = .message("⌃⇧⌘S unavailable. Shortcut disabled.")
-        let dismissed = timer(1570)
-        dismissed.dismiss()
-        let preview = Preferences()
-        preview.page = .preview
-        let login = Preferences()
-        login.notice = .login
-        func chosen(_ engine: TimerEngine, _ text: String = "Video script intro") -> TimerEngine {
-            engine.updateThing { $0.choose(text, at: now) }
-            return engine
-        }
-        let asking = timer(378)
-        let thing = chosen(timer(378))
-        let longThing = chosen(timer(378), "Video script intro for the Verluna Academy series")
-        let thingDue = chosen(timer(1514))
-        let thingClosed = chosen(timer(1514))
-        thingClosed.dismiss()
-        let thingPaused = chosen(timer(378))
-        thingPaused.pause()
-        let thingWalk = chosen(timer(0))
-        thingWalk.takeBreak()
-        now.addTimeInterval(92)
-        thingWalk.tick()
-        let thingBack = chosen(timer(0))
-        thingBack.takeBreak()
-        now.addTimeInterval(371)
-        thingBack.tick(idle: 100)
-        let checked = chosen(timer(378))
+        notice.notice = .login
+        let text = "Finish the slides"
+        let paused = timer(378), until = timer(378), call = timer(378), closed = timer(1690), checked = timer(378, thing: text), snoozed = timer(1500)
+        paused.pause()
+        until.pause(minutes: 15)
+        call.setMeeting(true)
+        closed.dismiss()
         checked.checkThing()
-        let checkedDue = chosen(timer(1514))
-        checkedDue.checkThing()
-        // Last, because Undo break lasts ten seconds of this clock.
-        let early = timer(1200)
+        snoozed.snooze(minutes: 10)
+        let early = timer(900)
         early.takeBreak()
-        for engine in [working, due, standing, walk, early, finished, dismissed] {
-            engine.setEnoughForToday(true)
-        }
-        let changing = Preferences()
-        changing.page = .change
-        let choosingThing = Preferences()
-        choosingThing.page = .choose
-        let rhythmPage = Preferences()
-        rhythmPage.page = .rhythm
-
-        let rhythmDesk = timer(378)
-        rhythmDesk.updateRhythm(enabled: true, sit: 3, stand: 1, pomodoroLongBreak: true)
-        rhythmDesk.setEnoughForToday(true)
-        let rhythmStandNext = timer(0)
-        rhythmStandNext.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true)
-        rhythmStandNext.setEnoughForToday(true)
-        now.addTimeInterval(1500)
-        rhythmStandNext.tick()
-        rhythmStandNext.takeBreak()
-        now.addTimeInterval(92)
-        rhythmStandNext.tick()
-        let rhythmLongBreak = timer(0)
-        rhythmLongBreak.updateRhythm(enabled: true, sit: 1, stand: 1, pomodoroLongBreak: true)
-        rhythmLongBreak.setEnoughForToday(true)
-        now.addTimeInterval(1500)
-        rhythmLongBreak.tick()
-        rhythmLongBreak.takeBreak()
-        rhythmLongBreak.backToDesk()
-        now.addTimeInterval(1500)
-        rhythmLongBreak.tick()
-        rhythmLongBreak.takeBreak()
-        now.addTimeInterval(240)
-        rhythmLongBreak.tick()
-        let rhythmDone = timer(0)
-        rhythmDone.updateRhythm(enabled: true, sit: 1, stand: 1)
-        rhythmDone.setEnoughForToday(true)
-        now.addTimeInterval(1500)
-        rhythmDone.tick()
-        rhythmDone.takeBreak()
-        now.addTimeInterval(371)
-        rhythmDone.tick(idle: 100)
+        let rows: [[(TimerEngine, Preferences)]] = [
+            [(timer(378, thing: text), desk), (timer(1690, thing: text), desk), (closed, desk), (snoozed, desk), (timer(378, rhythm: true), desk)],
+            [(onBreak(1500, 92, rhythm: true, thing: text), desk), (onBreak(0, 92), desk), (onBreak(1500, 371, rhythm: true), desk), (onBreak(0, 371), desk), (early, desk)],
+            [(paused, desk), (until, desk), (call, desk), (timer(378), notice), (timer(1690), notice)],
+            [(timer(378, enough: false), desk), (checked, desk), (timer(378, thing: text), change), (onBreak(0, 92), choose), (timer(378), welcome)],
+            [(timer(378), setup)]
+        ]
         for scheme in [ColorScheme.light, .dark] {
-            let suffix = scheme == .light ? "light" : "dark"
-            let panel = HStack(spacing: 16) {
-                ForEach([working, due, call], id: \.selfID) { engine in
-                    MenuView(engine: engine, preferences: preferences).clipShape(RoundedRectangle(cornerRadius: MenuView.cornerRadius, style: .continuous))
+            let name = scheme == .light ? "light" : "dark"
+            let panels = VStack(spacing: 0) {
+                ForEach(rows.indices, id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(rows[row].indices, id: \.self) { MenuView(engine: rows[row][$0].0, preferences: rows[row][$0].1) }
+                    }
                 }
-            }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
-            try render(panel, "panel-" + suffix)
-            let things = VStack(spacing: 16) {
-                HStack(spacing: 16) {
-                    MenuView(engine: asking, preferences: Preferences())
-                    MenuView(engine: thing, preferences: preferences)
-                    MenuView(engine: checked, preferences: Preferences())
-                }
-                HStack(spacing: 16) {
-                    MenuView(engine: thingDue, preferences: preferences)
-                    MenuView(engine: thingClosed, preferences: preferences)
-                    MenuView(engine: checkedDue, preferences: preferences)
-                }
-                HStack(spacing: 16) {
-                    MenuView(engine: thingWalk, preferences: preferences)
-                    MenuView(engine: thingBack, preferences: preferences)
-                    MenuView(engine: thingPaused, preferences: preferences)
-                }
-                HStack(spacing: 16) {
-                    MenuView(engine: longThing, preferences: preferences)
-                    MenuView(engine: longThing, preferences: changing)
-                    MenuView(engine: asking, preferences: login)
-                }
-                HStack(spacing: 16) {
-                    MenuView(engine: walk, preferences: choosingThing)
-                    MenuView(engine: due, preferences: choosingThing)
-                    MenuView(engine: manual, preferences: choosingThing)
-                }
-            }.environment(\.colorScheme, scheme)
-            try render(things, "thing-" + suffix)
-            let thingCards = VStack(spacing: 14) {
-                HStack(spacing: 14) { card(thingDue); card(checkedDue) }
-                HStack(spacing: 14) { card(thingWalk); card(thingBack) }
-                HStack(spacing: 14) {
-                    card(thingDue, compact: true)
-                    card(chosen(timer(1514), "Video script intro for the Verluna Academy series"), compact: true)
-                    card(thingWalk, compact: true)
-                    card(thingBack, compact: true)
-                }
-            }.environment(\.colorScheme, scheme)
-            try render(thingCards, "thing-card-" + suffix)
-            let shortWalk = timer(0)
-            shortWalk.takeBreak()
-            shortWalk.setBreak(minutes: 2)
-            now.addTimeInterval(35)
-            shortWalk.tick()
-            let longWalk = timer(0)
-            longWalk.takeBreak()
-            longWalk.setBreak(minutes: 15)
-            now.addTimeInterval(240)
-            longWalk.tick()
-            for engine in [shortWalk, longWalk] { engine.setEnoughForToday(true) }
-            let breakLengths = HStack(spacing: 14) {
-                card(shortWalk); card(walk); card(longWalk)
-            }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
-            try render(breakLengths, "breaks-" + suffix)
-            let onboarding = HStack(spacing: 16) {
-                MenuView(engine: working, preferences: intro)
-                MenuView(engine: working, preferences: setup)
-                MenuView(engine: working, preferences: welcomeNotice)
-            }.environment(\.colorScheme, scheme)
-            try render(onboarding, "onboarding-" + suffix)
-            let extra = HStack(spacing: 16) {
-                MenuView(engine: working, preferences: intro)
-                MenuView(engine: standing, preferences: preferences)
-                MenuView(engine: walk, preferences: preferences)
-            }.environment(\.colorScheme, scheme)
-            try render(extra, "extra-" + suffix)
-            let recovery = HStack(spacing: 16) {
-                MenuView(engine: due, preferences: preferences)
-                MenuView(engine: dismissed, preferences: preferences)
-                MenuView(engine: early, preferences: preferences)
-            }.environment(\.colorScheme, scheme)
-            try render(recovery, "recovery-" + suffix)
+            }
+            try render(panels.background(Color.gray.opacity(0.3)).environment(\.colorScheme, scheme), "panels-" + name)
             let settings = HStack(spacing: 16) {
-                MenuView(engine: working, preferences: preview)
-                MenuView(engine: working, preferences: login)
-            }.environment(\.colorScheme, scheme)
-            try render(settings, "settings-" + suffix)
-            let pauses = HStack(spacing: 16) {
-                MenuView(engine: manual, preferences: preferences)
-                MenuView(engine: pausedBreak, preferences: preferences)
-                MenuView(engine: call, preferences: login)
-            }.environment(\.colorScheme, scheme)
-            try render(pauses, "pauses-" + suffix)
-            let undo = HStack(spacing: 16) {
-                card(early)
-                card(early, compact: true)
-            }.environment(\.colorScheme, scheme)
-            try render(undo, "undo-" + suffix)
-            let overtime = HStack(spacing: 16) {
-                ForEach([timed, overdueCall, finished], id: \.selfID) { engine in
-                    MenuView(engine: engine, preferences: preferences)
+                ForEach(SettingsPage.allCases) {
+                    SettingsView(engine: self.timer(rhythm: true), preferences: desk, page: $0)
+                        .frame(width: SettingsView.size.width, height: SettingsView.size.height)
                 }
-            }.environment(\.colorScheme, scheme)
-            try render(overtime, "overtime-" + suffix)
-            let cards = VStack(spacing: 14) {
-                HStack(spacing: 14) { card(due); card(rhythmLongBreak) }
-                HStack(spacing: 14) { card(rhythmStandNext); card(rhythmDone, seconds: -71) }
-            }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
-            try render(cards, "card-" + suffix)
-            let compact = VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    card(due, compact: true)
-                    card(standing, compact: true)
-                }
-                HStack(spacing: 12) {
-                    card(walk, compact: true)
-                    card(early, compact: true)
-                    card(walk, seconds: -71, compact: true)
-                }
-            }.environment(\.colorScheme, scheme)
-            try render(compact, "compact-" + suffix)
-            let rhythmPreview = VStack(spacing: 16) {
-                HStack(spacing: 16) {
-                    MenuView(engine: rhythmDesk, preferences: preferences)
-                    MenuView(engine: rhythmDesk, preferences: rhythmPage)
-                    MenuView(engine: rhythmStandNext, preferences: preferences)
-                    MenuView(engine: rhythmDone, preferences: preferences)
-                }
-                HStack(spacing: 14) {
-                    card(rhythmStandNext)
-                    card(rhythmDone, seconds: -71)
-                    card(rhythmLongBreak)
-                    card(rhythmStandNext, compact: true)
-                }
-            }.padding(16).background(Color.gray.opacity(0.16)).environment(\.colorScheme, scheme)
-            try render(rhythmPreview, "rhythm-" + suffix)
+            }
+            try render(settings.environment(\.colorScheme, scheme), "settings-" + name)
         }
-    }
-
-    private func card(_ engine: TimerEngine, seconds: Int? = nil, compact: Bool = false) -> some View {
         let model = CardModel()
-        model.compact = compact
-        model.posture = engine.posture
-        model.canUndoBreak = engine.canUndoBreak
-        model.isLongBreak = engine.isLongBreak
-        model.pendingPosture = engine.pendingPosture
-        model.skipNextSwitch = engine.skipNextSwitch
-        model.thing = engine.oneThing
-        model.show(engine.isBreakDue ? .reminder : .onBreak, seconds: seconds ?? engine.currentSeconds)
-        model.until = engine.deadline
-        model.total = engine.intervalSeconds
-        return BreakCardView(model: model, onBreak: {}, onSnooze: { _ in }, onBack: {}, onClose: {})
+        model.kind = .onBreak
+        model.total = 300
+        model.wallClock = "14:20"
+        for (name, seconds) in [("walk", 288), ("far", 200), ("over", 0)] {
+            model.seconds = seconds
+            model.cue = .at(elapsed: 300 - seconds)
+            for (shape, size) in [("wide", CGSize(width: 1720, height: 720)), ("tall", CGSize(width: 540, height: 960))] {
+                try render(BreakScreen(model: model, hold: BreakHold(allowed: { true }, done: {}), size: size, actions: CardActions()),
+                           "break-\(name)-\(shape)")
+            }
+        }
     }
 
     @MainActor private func render<V: View>(_ view: V, _ name: String) throws {
@@ -401,8 +380,4 @@ final class AppearanceTests: XCTestCase {
             try data.write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
         }
     }
-}
-
-private extension TimerEngine {
-    var selfID: ObjectIdentifier { ObjectIdentifier(self) }
 }

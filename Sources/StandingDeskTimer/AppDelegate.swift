@@ -5,16 +5,18 @@ import IOKit.pwr_mgt
 import ServiceManagement
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var menuPanel: MenuPanel?
     private var menuPanelCloseMonitor: Any?
     private var menuPanelKeyMonitor: Any?
     private var menuPanelCursorMonitor: Any?
+    private var menuPanelShadowMonitor: Any?
     private let engine = TimerEngine()
     private var tickTimer: Timer?
     private var persistTimer: Timer?
-    private var streamDeckObserver: NSObjectProtocol?
+    private var streamDeckObservers: [NSObjectProtocol] = []
+    private var settingsWindow: SettingsWindow?
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyEventHandler: EventHandlerRef?
     private let preferences = Preferences()
@@ -30,7 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var beats = 0
     private var shownStatus: Status?
     private var lastAnnouncement = ""
-    private lazy var breakAlert = BreakAlertController(engine: engine, preferences: preferences)
+    private lazy var hold = BreakHold(engine: engine)
+    private lazy var breakAlert = BreakAlertController(engine: engine, preferences: preferences, hold: hold)
+    private lazy var timerMenu = TimerMenu(engine: engine, preferences: preferences)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -45,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.onSaveFailure = { [weak self] in self?.preferences.notice = .message("Couldn’t load or save timer state.") }
         let firstLaunch = !FileManager.default.fileExists(atPath: TimerEngine.defaultStateFileURL.path)
         engine.restoreState()
+        if CommandLine.arguments.contains(HangGuard.argument) { engine.uncoverBreak() }
         setupStatusItem()
         registerSleepObservers()
         setupCallDetection()
@@ -61,21 +66,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         persistTimer = repeatingTimer(every: 10) { [weak self] in self?.engine.saveState() }
         persistTimer?.tolerance = 2
 
-        // Stream Deck uses a distributed notification independently of the panel shortcut.
-        streamDeckObserver = DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("com.oguz.stanza.toggle"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.engine.keyPress()
+        // The Stream Deck key works without the panel shortcut. One press is "toggle".
+        // While it is held during a break, it repeats "hold" a few times a second.
+        listen("toggle") { [weak self] in self?.engine.keyPress() }
+        listen("hold") { [weak self] in
+            guard let self else { return }
+            if self.engine.state == .away && !self.engine.breakRunning && !self.hold.isHeld { self.engine.backToDesk() }
+            else { self.hold.begin(.streamDeck) }
         }
+        listen("release") { [weak self] in self?.hold.end(.streamDeck) }
 
+        timerMenu.openPanel = { [weak self] in self?.openMenuPanel() }
+        timerMenu.openSettings = { [weak self] in self?.openSettings() }
+        preferences.openSettings = { [weak self] in self?.openSettings() }
         preferences.updateShortcut = { [weak self] in self?.registerGlobalHotKey() }
         registerGlobalHotKey()
         if firstLaunch {
             preferences.page = .welcome
             DispatchQueue.main.async { [weak self] in self?.openMenuPanel() }
         }
+    }
+
+    private func listen(_ name: String, _ action: @escaping () -> Void) {
+        streamDeckObservers.append(DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.oguz.stanza.\(name)" + TestCopy.suffix), object: nil, queue: .main) { _ in action() })
     }
 
     private func repeatingTimer(every seconds: TimeInterval, action: @escaping () -> Void) -> Timer {
@@ -223,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tickTimer?.invalidate()
         persistTimer?.invalidate()
         callWatcher.stop()
-        if let streamDeckObserver { DistributedNotificationCenter.default().removeObserver(streamDeckObserver) }
+        streamDeckObservers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
         removeShortcut()
@@ -240,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func registerGlobalHotKey() {
         removeShortcut()
         updateStatusBarTitle()
-        guard preferences.shortcut else { return }
+        guard preferences.shortcut, !TestCopy.isActive else { return }
         let modifiers: UInt32 = UInt32(controlKey | shiftKey | cmdKey)
         let keyCode: UInt32 = UInt32(kVK_ANSI_S)
 
@@ -287,13 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Everything the menu bar shows. Equal values need no drawing.
     private struct Status: Equatable {
-        let icon: PostureIcon
-        let paused, meeting, overdue, breakDone: Bool
+        let icon: MenuBarIcon
         let time, description, help: String
-
-        func sameIcon(as other: Status?) -> Bool {
-            icon == other?.icon && paused == other?.paused && meeting == other?.meeting
-        }
     }
 
     private func updateStatusBarTitle() {
@@ -304,18 +313,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var helpParts = [description]
         if let current = engine.oneThing.current { helpParts.append(current) }
         if preferences.shortcut { helpParts.append("⌃⇧⌘S") }
-        let overdue = engine.isRunning && !away && engine.isOvertime
-        let breakDone = engine.isRunning && away && engine.isOvertime
-        let status = Status(icon: away ? .away : engine.posture.icon,
-                            paused: engine.state == .paused, meeting: engine.pauseReason == .meeting,
-                            overdue: overdue, breakDone: breakDone,
+        let status = Status(icon: MenuBarIcon(engine: engine),
                             time: engine.menuBarTime(showSeconds: preferences.showSeconds),
                             description: description,
                             help: helpParts.joined(separator: "  ·  "))
         guard status != shownStatus else { return }
-        if !status.sameIcon(as: shownStatus) {
-            button.image = status.icon.statusImage(paused: status.paused, meeting: status.meeting)
-        }
+        if status.icon != shownStatus?.icon { button.image = status.icon.image() }
         shownStatus = status
         button.toolTip = status.help
         button.setAccessibilityLabel(description)
@@ -332,12 +335,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The + sign also distinguishes overtime without color.
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5,
-                                                    weight: (status.overdue || status.breakDone) ? .semibold : .regular),
+                                                    weight: [.due, .done].contains(status.icon.kind) ? .semibold : .regular),
             .baselineOffset: -0.5
         ]
-        if status.overdue {
+        if status.icon.kind == .due {
             attributes[.foregroundColor] = NSColor.systemOrange
-        } else if status.breakDone {
+        } else if status.icon.kind == .done {
             attributes[.foregroundColor] = NSColor.systemBlue
         }
         button.attributedTitle = NSAttributedString(string: status.time, attributes: attributes)
@@ -355,64 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showQuickMenu() {
         closeMenuPanel()
         guard let statusItem, let button = statusItem.button else { return }
-        let menu = NSMenu()
-        func addItem(_ title: String, action: @escaping () -> Void) {
-            let item = ClosureMenuItem(title: title, action: action)
-            menu.addItem(item)
-        }
-
-        switch engine.state {
-        case .paused:
-            addItem(engine.pauseReason == .meeting ? "Resume now" : "Resume") { [weak self] in self?.engine.start() }
-            if engine.activeMode == .desk {
-                addItem(engine.postureAction) { [weak self] in self?.engine.switchPosture() }
-            }
-        case .desk:
-            addItem("Break") { [weak self] in self?.engine.takeBreak() }
-            if !engine.isBreakDue {
-                addItem(engine.postureAction) { [weak self] in self?.engine.switchPosture() }
-            }
-            if engine.isBreakDue {
-                let snoozeMenu = NSMenu()
-                for minutes in TimerEngine.snoozeMinutes {
-                    snoozeMenu.addItem(ClosureMenuItem(title: "\(minutes) minutes") { [weak self] in
-                        self?.engine.snooze(minutes: minutes)
-                    })
-                }
-                let snoozeItem = NSMenuItem(title: "Snooze for…", action: nil, keyEquivalent: "")
-                snoozeItem.submenu = snoozeMenu
-                menu.addItem(snoozeItem)
-            }
-            addItem("Pause") { [weak self] in self?.engine.pause() }
-        case .away:
-            addItem("Back to desk") { [weak self] in self?.engine.backToDesk() }
-            if engine.canUndoBreak {
-                addItem("Undo break") { [weak self] in self?.engine.undoBreak() }
-            }
-            addItem("Pause") { [weak self] in self?.engine.pause() }
-        }
-
-        if engine.isRunning {
-            let timedMenu = NSMenu()
-            for minutes in [15, 30, 60] {
-                timedMenu.addItem(ClosureMenuItem(title: "\(minutes) minutes") { [weak self] in
-                    self?.engine.pause(minutes: minutes)
-                })
-            }
-            let timedItem = NSMenuItem(title: "Pause for…", action: nil, keyEquivalent: "")
-            timedItem.submenu = timedMenu
-            menu.addItem(timedItem)
-        }
-
-        menu.addItem(.separator())
-        addItem(engine.activeMode == .away ? "Restart break" : "Restart 25 min") { [weak self] in
-            self?.engine.restartTimer()
-        }
-        addItem("Open Stanza") { [weak self] in self?.openMenuPanel() }
-        menu.addItem(.separator())
-        addItem("Quit Stanza") { NSApplication.shared.terminate(nil) }
-
-        statusItem.menu = menu
+        statusItem.menu = timerMenu.quick()
         button.performClick(nil)
         statusItem.menu = nil
     }
@@ -440,14 +386,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openMenuPanel() {
         guard let buttonFrameOnScreen = statusButtonFrame else { return }
 
-        preferences.login = SMAppService.mainApp.status == .enabled
+        if !TestCopy.isActive { preferences.login = SMAppService.mainApp.status == .enabled }
         if preferences.login && preferences.notice == .login { preferences.notice = nil }
         let panel: MenuPanel
         if let existing = menuPanel {
             panel = existing
         } else {
             panel = MenuPanel(
-                contentRect: NSRect(origin: .zero, size: MenuView.size),
+                contentRect: NSRect(origin: .zero, size: MenuView.windowSize),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -458,19 +404,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.hidesOnDeactivate = false
             panel.isMovable = false
             panel.backgroundColor = .clear
-            panel.hasShadow = true
+            panel.isOpaque = false
+            panel.hasShadow = false // The glass draws its own.
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.acceptsMouseMovedEvents = true
 
             menuPanel = panel
         }
 
-        let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: preferences))
-        hostingView.frame = NSRect(origin: .zero, size: MenuView.size)
-        hostingView.wantsLayer = true
-        hostingView.layer?.cornerRadius = MenuView.cornerRadius
-        hostingView.layer?.cornerCurve = .continuous
-        hostingView.layer?.masksToBounds = true
+        let hostingView = ArrowCursorHostingView(rootView: MenuView(engine: engine, preferences: preferences, hold: hold, menu: timerMenu))
+        hostingView.frame = NSRect(origin: .zero, size: MenuView.windowSize)
         panel.contentView = hostingView
 
         let panelSize = MenuView.size
@@ -482,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let originY = buttonFrameOnScreen.minY - Self.menuGapBelowMenuBar - panelSize.height
 
         panel.setFrame(
-            NSRect(origin: NSPoint(x: originX, y: originY), size: panelSize),
+            NSRect(origin: NSPoint(x: originX, y: originY), size: panelSize).insetBy(dx: -Glass.shadowRoom, dy: -Glass.shadowRoom),
             display: true
         )
 
@@ -524,6 +467,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // A click in the shadow is a click beside the panel.
+        if menuPanelShadowMonitor == nil {
+            menuPanelShadowMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let panel = self.menuPanel, let content = panel.contentView else { return event }
+                let inside = content.bounds.insetBy(dx: Glass.shadowRoom, dy: Glass.shadowRoom).contains(event.locationInWindow)
+                let onStatusItem = self.statusButtonFrame?.contains(NSEvent.mouseLocation) == true
+                if event.window === panel ? !inside : !onStatusItem {
+                    self.closeMenuPanel()
+                    if event.window === panel { return nil }
+                }
+                return event
+            }
+        }
+
         // SwiftUI Text can otherwise install an I-beam over nonselectable labels.
         if menuPanelCursorMonitor == nil {
             menuPanelCursorMonitor = NSEvent.addLocalMonitorForEvents(
@@ -542,12 +499,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuPanel?.orderOut(nil)
         // A closed panel then has nothing to update each second.
         menuPanel?.contentView = nil
-        for monitor in [menuPanelCloseMonitor, menuPanelKeyMonitor, menuPanelCursorMonitor].compactMap({ $0 }) {
+        for monitor in [menuPanelCloseMonitor, menuPanelKeyMonitor, menuPanelCursorMonitor, menuPanelShadowMonitor].compactMap({ $0 }) {
             NSEvent.removeMonitor(monitor)
         }
         menuPanelCloseMonitor = nil
         menuPanelKeyMonitor = nil
         menuPanelCursorMonitor = nil
+        menuPanelShadowMonitor = nil
+        // The break had the keyboard before the panel opened.
+        breakAlert.takeKeyboard()
+    }
+
+    // MARK: - Settings
+
+    private func openSettings() {
+        closeMenuPanel()
+        if !TestCopy.isActive { preferences.login = SMAppService.mainApp.status == .enabled }
+        let window = settingsWindow ?? SettingsWindow(engine: engine, preferences: preferences)
+        window.delegate = self
+        settingsWindow = window
+        // Opened during a break, it must not hide behind the break screen.
+        window.level = breakAlert.screens.isEmpty ? .normal : NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if breakAlert.screens.isEmpty { settingsWindow?.level = .normal }
+    }
+
+    /// A closed window then has nothing to update each second.
+    func windowWillClose(_ notification: Notification) {
+        guard let window = settingsWindow, notification.object as? NSWindow === window else { return }
+        settingsWindow = nil
     }
 }
 
@@ -627,19 +611,4 @@ final class ArrowCursorHostingView<Content: View>: NSHostingView<Content> {
         discardCursorRects()
         addCursorRect(bounds, cursor: .arrow)
     }
-}
-
-private final class ClosureMenuItem: NSMenuItem {
-    private let perform: () -> Void
-
-    init(title: String, action: @escaping () -> Void) {
-        self.perform = action
-        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
-        self.target = self
-    }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError() }
-
-    @objc private func invoke() { perform() }
 }

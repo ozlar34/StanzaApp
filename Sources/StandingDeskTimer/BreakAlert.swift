@@ -2,277 +2,327 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// A nonactivating reminder or break timer, with a click-through dim behind it.
+/// Shows the reminder as a glass card and the break on every screen. With the
+/// corner style both are one small card and no screen is covered.
 final class BreakAlertController {
     private let engine: TimerEngine
     private let preferences: Preferences
-    private var panel: NSPanel?
-    private(set) var backdrops: [NSWindow] = []
-    private let model = CardModel()
-    private var watcher: AnyCancellable?
-    private var prefsWatcher: AnyCancellable?
-    private var screenWatcher: AnyCancellable?
-    private var isShown = false
+    let hold: BreakHold
+    private(set) var card: CardPanel?
+    private(set) var screens: [BreakPanel] = []
+    let model = CardModel()
+    private var watchers: [AnyCancellable] = []
+    private var shown: CardModel.Kind?
     private var openings = 0
+    private let hangGuard = HangGuard()
 
-    static let cardSize = NSSize(width: 284, height: 380)
-    static let compactSize = NSSize(width: 236, height: 316)
-    /// Room for the shadow around the card.
-    private static let shadowInset: CGFloat = 44
-    private var size: NSSize {
-        let card = model.compact ? Self.compactSize : Self.cardSize
-        return NSSize(width: card.width + 2 * Self.shadowInset, height: card.height + 2 * Self.shadowInset)
-    }
-    var dimLevel: CGFloat { model.kind == .onBreak ? 0.24 : 0.34 }
+    /// The gap between the menu bar and the card.
+    private static let gap: CGFloat = 18
 
-    init(engine: TimerEngine, preferences: Preferences) {
+    init(engine: TimerEngine, preferences: Preferences, hold: BreakHold? = nil) {
         self.preferences = preferences
         self.engine = engine
+        self.hold = hold ?? BreakHold(engine: engine)
         // Follow every change, whoever made it: hotkey, Stream Deck, panel,
         // sleep or wake. @Published fires in willSet, so read on the next turn.
-        watcher = engine.objectWillChange.receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.sync() }
-        prefsWatcher = preferences.$thingOnCard.dropFirst().receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.sync() }
-        screenWatcher = NotificationCenter.default
-            .publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.syncBackdrops() }
+        watchers = [
+            engine.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.sync() },
+            preferences.$thingOnCard.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.sync() },
+            NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+                .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.screensChanged() },
+            // Typing must not reach an app that is hidden behind the break. System
+            // dialogs, such as a password prompt, belong to no regular app and keep the keyboard.
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+                .receive(on: DispatchQueue.main).sink { [weak self] note in
+                    let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    if app?.activationPolicy == .regular { self?.takeKeyboard() }
+                }
+        ]
         sync()
     }
 
+    // MARK: - Following the timer
+
     private func sync() {
         guard let kind = CardModel.visibleKind(for: engine) else { return close() }
-        // A completed break shows no time, and a due reminder shows 00:00 for the first
-        // minute, so avoid redrawing the card on seconds where the image doesn't change.
-        let seconds: Int
+        update(kind)
+        if shown == nil { model.compact = preferences.corner }
+        guard shown != kind else { return fitCard() }
+        let first = shown == nil
+        shown = kind
+        openings += 1
+        if kind == .onBreak && !model.compact {
+            closeCard()
+            coverScreens()
+        } else {
+            uncoverScreens()
+            showCard(moving: first || card == nil)
+        }
+    }
+
+    private func update(_ kind: CardModel.Kind) {
+        func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<CardModel, Value>, _ value: Value) {
+            if model[keyPath: path] != value { model[keyPath: path] = value }
+        }
+        set(\.kind, kind)
+        set(\.total, engine.intervalSeconds)
+        set(\.until, engine.deadline)
+        set(\.canUndoBreak, engine.canUndoBreak)
+        set(\.isLongBreak, engine.isLongBreak)
+        set(\.pendingPosture, engine.pendingPosture)
+        set(\.skipNextSwitch, engine.skipNextSwitch)
+        set(\.snoozed, engine.snoozed)
+        set(\.longBreakNext, engine.rhythm.nextBreakIsLong)
+        set(\.thing, preferences.thingOnCard ? engine.oneThing : OneThing())
         switch kind {
         case .onBreak:
-            seconds = max(0, engine.currentSeconds)
+            // A completed break shows no time, so it needs no new drawing each second.
+            set(\.seconds, max(0, engine.currentSeconds))
+            set(\.wallClock, Date().formatted(date: .omitted, time: .shortened))
+            // Words that change under your finger look like an answer to it.
+            if !hold.isHeld { set(\.cue, .at(elapsed: engine.intervalSeconds - engine.currentSeconds)) }
         case .reminder:
-            seconds = engine.currentSeconds > -60 ? max(0, engine.currentSeconds) : engine.currentSeconds
-        }
-        if model.canUndoBreak != engine.canUndoBreak { model.canUndoBreak = engine.canUndoBreak }
-        if model.total != engine.intervalSeconds { model.total = engine.intervalSeconds }
-        if model.until != engine.deadline { model.until = engine.deadline }
-        if model.posture != engine.posture { model.posture = engine.posture }
-        if model.isLongBreak != engine.isLongBreak { model.isLongBreak = engine.isLongBreak }
-        if model.pendingPosture != engine.pendingPosture { model.pendingPosture = engine.pendingPosture }
-        if model.skipNextSwitch != engine.skipNextSwitch { model.skipNextSwitch = engine.skipNextSwitch }
-        let thing = preferences.thingOnCard ? engine.oneThing : OneThing()
-        if model.thing != thing { model.thing = thing }
-        if !isShown {
-            model.compact = preferences.corner
-            model.show(kind, seconds: seconds)
-            present()
-        } else if model.kind != kind {
-            model.show(kind, seconds: seconds)
-            fade(cardTo: 1, dimTo: dimLevel, duration: 0.40)
-        } else if model.seconds != seconds {
-            model.seconds = seconds
-        }
-    }
-
-    private func syncBackdrops() {
-        guard isShown, !model.compact else { return }
-        let frames = NSScreen.screens.map(\.frame)
-        guard backdrops.map(\.frame) != frames else { return }
-        backdrops.forEach { $0.orderOut(nil) }
-        backdrops = NSScreen.screens.map(Self.makeBackdrop)
-        for backdrop in backdrops {
-            backdrop.contentView?.alphaValue = dimLevel
-            backdrop.orderFrontRegardless()
-        }
-        panel?.orderFrontRegardless()
-    }
-
-    private func present() {
-        let panel = self.panel ?? makePanel()
-        self.panel = panel
-        panel.setContentSize(size)
-        isShown = true
-        openings += 1
-        let opening = openings
-
-        // The screen under the mouse is the one you are looking at.
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        if let visible = screen?.visibleFrame {
-            let point = model.compact
-                ? NSPoint(x: visible.maxX - size.width + Self.shadowInset - 16,
-                          y: visible.maxY - size.height + Self.shadowInset - 16)
-                : NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
-            panel.setFrameOrigin(point)
-        }
-        panel.ignoresMouseEvents = true
-        let frames = model.compact ? [] : NSScreen.screens.map(\.frame)
-        if backdrops.map(\.frame) != frames {
-            backdrops.forEach { $0.orderOut(nil) }
-            backdrops = model.compact ? [] : NSScreen.screens.map(Self.makeBackdrop)
-            for backdrop in backdrops {
-                backdrop.orderFrontRegardless()
-            }
-        }
-        panel.contentView?.layoutSubtreeIfNeeded()
-        // Ordering the panel without making it key leaves typing in the current app.
-        panel.orderFrontRegardless()
-        fade(cardTo: 1, dimTo: dimLevel, duration: 0.62)
-        // Don't intercept clicks intended for the application underneath on arrival.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.08 : 0.26)) { [weak self] in
-            guard let self, self.isShown, self.openings == opening else { return }
-            panel.ignoresMouseEvents = false
+            // The reminder counts whole minutes.
+            set(\.seconds, min(0, engine.currentSeconds) / 60 * 60)
         }
     }
 
     private func close() {
-        guard isShown, let panel else { return }
-        isShown = false
-        let closing = openings
-        panel.ignoresMouseEvents = true
-        fade(cardTo: 0, dimTo: 0, duration: 0.36) { [weak self] in
-            guard let self, !self.isShown, self.openings == closing, self.panel === panel else { return }
-            panel.orderOut(nil)
-            panel.contentView = nil
-            self.panel = nil
-            self.backdrops.forEach { $0.orderOut(nil) }
-            self.backdrops.removeAll()
+        guard shown != nil else { return }
+        shown = nil
+        openings += 1
+        hold.cancel()
+        closeCard()
+        uncoverScreens()
+    }
+
+    private func screensChanged() {
+        guard let shown else { return }
+        if shown == .onBreak && !model.compact {
+            let frames = NSScreen.screens.map(\.frame)
+            guard screens.map(\.frame) != frames else { return }
+            // A button that disappears with its screen can no longer be let go.
+            hold.cancel()
+            screens.forEach(Self.remove)
+            screens = []
+            coverScreens(fading: false)
+        } else if let card, !NSScreen.screens.contains(where: { $0.frame.intersects(card.frame) }) {
+            placeCard(card)
         }
     }
+
+    // MARK: - The break on every screen
+
+    private var actions: CardActions {
+        CardActions(
+            start: { [weak self] in
+                guard let self, self.engine.isBreakDue else { return }
+                self.engine.takeBreak()
+            },
+            snooze: { [weak self] in self?.engine.snooze(minutes: $0) },
+            length: { [weak self] in self?.engine.setBreak(minutes: $0) },
+            close: { [weak self] in self?.engine.dismiss() },
+            undo: { [weak self] in self?.engine.undoBreak() },
+            check: { [weak self] in self?.engine.checkThing() },
+            uncheck: { [weak self] in self?.engine.uncheckThing() },
+            toggleSkip: { [weak self] in self?.engine.toggleSkipNextSwitch() })
+    }
+
+    private func coverScreens(fading: Bool = true) {
+        screens = NSScreen.screens.map { screen in
+            let panel = BreakPanel(frame: screen.frame)
+            panel.onKey = { [weak self] in self?.key($0) ?? false }
+            panel.onKeyboardLost = { [weak self] in self?.hold.end(.escape) }
+            let host = FirstClickHostingView(rootView: BreakScreen(model: model, hold: hold, size: screen.frame.size, actions: actions))
+            host.frame = NSRect(origin: .zero, size: screen.frame.size)
+            host.wantsLayer = true
+            host.layer?.allowsGroupOpacity = true
+            host.alphaValue = fading ? 0 : 1
+            panel.contentView = host
+            panel.orderFrontRegardless()
+            return panel
+        }
+        takeKeyboard()
+        if fading { fade(screens, to: 1, duration: 0.62) }
+        hangGuard.start()
+    }
+
+    private func uncoverScreens() {
+        guard !screens.isEmpty else { return }
+        let old = screens
+        screens = []
+        hangGuard.stop()
+        old.forEach { $0.ignoresMouseEvents = true; $0.givesKeyboardBack = true }
+        fade(old, to: 0, duration: 0.36) { old.forEach(Self.remove) }
+    }
+
+    private static func remove(_ panel: NSPanel) {
+        panel.orderOut(nil)
+        panel.contentView = nil
+    }
+
+    /// The panel takes the keyboard without making Stanza the active app. When it
+    /// leaves the screen, macOS gives the keyboard back to the app you were in.
+    func takeKeyboard() {
+        guard !screens.isEmpty else { return }
+        let mouse = NSEvent.mouseLocation
+        (screens.first { $0.frame.contains(mouse) } ?? screens.first)?.makeKey()
+    }
+
+    /// Returns true for the keys that mean something during a break. All others stop here.
+    private func key(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.type == .keyDown, !event.isARepeat, engine.state == .away, !engine.breakRunning {
+            engine.backToDesk()
+            return true
+        }
+        if event.keyCode == 53 {
+            if event.type == .keyUp { hold.end(.escape) }
+            else if flags.isEmpty && !event.isARepeat { hold.begin(.escape) }
+            return true
+        }
+        if event.type == .keyDown, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "z" {
+            engine.undoBreak()
+            return true
+        }
+        return false
+    }
+
+    // MARK: - The card
+
+    private func showCard(moving: Bool) {
+        let card = self.card ?? makeCard()
+        self.card = card
+        fitCard()
+        if moving { placeCard(card) }
+        card.ignoresMouseEvents = true
+        // Ordering the panel without making it key leaves typing in the current app.
+        card.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = reduceMotion ? 0.16 : 0.4
+            card.animator().alphaValue = 1
+        }
+        // Don't intercept clicks intended for the application underneath on arrival.
+        let opening = openings
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.08 : 0.26)) { [weak self] in
+            guard let self, self.openings == opening, self.card === card else { return }
+            card.ignoresMouseEvents = false
+        }
+    }
+
+    private func closeCard() {
+        guard let card else { return }
+        self.card = nil
+        card.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = reduceMotion ? 0.16 : 0.3
+            card.animator().alphaValue = 0
+        }, completionHandler: { Self.remove(card) })
+    }
+
+    /// The card is as high as its words. It grows down from where it is.
+    private func fitCard() {
+        guard let card, let host = card.contentView else { return }
+        let size = host.fittingSize
+        guard size != card.frame.size else { return }
+        card.setFrame(NSRect(x: card.frame.midX - size.width / 2, y: card.frame.maxY - size.height,
+                             width: size.width, height: size.height), display: true)
+    }
+
+    private func placeCard(_ card: NSPanel) {
+        // The screen under the mouse is the one you are looking at.
+        let mouse = NSEvent.mouseLocation
+        guard let visible = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame else { return }
+        let size = card.frame.size, room = Glass.shadowRoom
+        card.setFrameOrigin(NSPoint(x: model.compact ? visible.maxX - size.width + room - 14 : visible.midX - size.width / 2,
+                                    y: visible.maxY - size.height + room - (model.compact ? 14 : Self.gap)))
+    }
+
+    private func makeCard() -> CardPanel {
+        let panel = CardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.animationBehavior = .none
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isMovableByWindowBackground = true
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        // The card draws its own shadow. The system one adds a dark outline.
+        panel.hasShadow = false
+        // Shows over full-screen apps and on every Space.
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.alphaValue = 0
+        let host = FirstClickHostingView(rootView: CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
+        host.onPointer = { [weak model] in model?.pointed = $0 }
+        panel.contentView = host
+        return panel
+    }
+
+    // MARK: - Fading
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     // Commit once. Each screen's compositor can then sample the same curve at
     // its own refresh rate, even when the main run loop is busy.
-    private func fade(cardTo cardAlpha: CGFloat, dimTo dimAlpha: CGFloat, duration: TimeInterval,
-                      completion: (() -> Void)? = nil) {
-        let duration = reduceMotion ? 0.16 : duration
+    private func fade(_ panels: [BreakPanel], to target: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock(completion)
-        func animate(_ window: NSWindow, to target: CGFloat, over seconds: TimeInterval) {
-            guard let view = window.contentView, let layer = view.layer else { return }
+        for panel in panels {
+            guard let view = panel.contentView, let layer = view.layer else { continue }
             // Reverse in flight from the image on screen, not the last target.
             let start = layer.presentation()?.opacity ?? layer.opacity
             view.alphaValue = target
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = start
             fade.toValue = target
-            fade.duration = seconds
+            fade.duration = reduceMotion ? 0.16 : duration
             // The default cadence can be lower than an external display's refresh rate.
-            if let fps = window.screen?.maximumFramesPerSecond, fps > 60 {
+            if let fps = panel.screen?.maximumFramesPerSecond, fps > 60 {
                 fade.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: Float(fps), preferred: Float(fps))
             }
             fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             layer.add(fade, forKey: "opacity")
         }
-        // Let the card come into focus just ahead of the surrounding dim.
-        if let panel { animate(panel, to: cardAlpha, over: min(duration, 0.48)) }
-        for backdrop in backdrops { animate(backdrop, to: dimAlpha, over: duration) }
         CATransaction.commit()
-    }
-
-    /// Black, click-through, never key: typing still reaches the app below.
-    private static func makeBackdrop(for screen: NSScreen) -> NSWindow {
-        let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        w.setFrame(screen.frame, display: false)
-        w.animationBehavior = .none
-        w.backgroundColor = .clear
-        let shade = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        shade.wantsLayer = true
-        shade.layer?.backgroundColor = NSColor.black.cgColor
-        shade.alphaValue = 0
-        w.contentView = shade
-        w.isOpaque = false
-        w.hasShadow = false
-        w.ignoresMouseEvents = true
-        w.isReleasedWhenClosed = false
-        // Over app windows, under the card (.statusBar) and the menu bar.
-        w.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
-        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        w.sharingType = .none
-        return w
-    }
-
-    private func makePanel() -> NSPanel {
-        let panel = CardPanel(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.animationBehavior = .none
-        panel.isFloatingPanel = true
-        panel.level = .statusBar
-        panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        // The system shadow leaves a dark outline as the content fades out.
-        // The card draws its own shadow instead.
-        panel.hasShadow = false
-        // Shows over full-screen apps and on every Space.
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-
-        let host = FirstClickHostingView(rootView: BreakCardView(
-            model: model,
-            onBreak: { [weak self] in
-                guard let self, self.engine.isBreakDue else { return }
-                self.engine.takeBreak()
-            },
-            onSnooze: { [weak self] minutes in self?.engine.snooze(minutes: minutes) },
-            onLength: { [weak self] minutes in self?.engine.setBreak(minutes: minutes) },
-            onBack: { [weak self] in self?.engine.backToDesk() },
-            onClose: { [weak self] in self?.engine.dismiss() },
-            onUndo: { [weak self] in self?.engine.undoBreak() },
-            onCheck: { [weak self] in self?.engine.checkThing() },
-            onUncheck: { [weak self] in self?.engine.uncheckThing() },
-            onToggleSkip: { [weak self] in self?.engine.toggleSkipNextSwitch() }
-        )
-        .padding(Self.shadowInset))
-        host.frame = NSRect(origin: .zero, size: size)
-        host.wantsLayer = true
-        // Fade the card and its shadow as one picture.
-        host.layer?.allowsGroupOpacity = true
-        host.alphaValue = 0
-        panel.contentView = host
-        return panel
     }
 }
 
-/// What the card shows. A copy of the engine's values, so the card keeps its
-/// last picture while it fades out.
+/// What the card and the break screen show. A copy of the engine's values, so
+/// they keep their last picture while they fade out.
 final class CardModel: ObservableObject {
     enum Kind { case reminder, onBreak }
-    @Published private(set) var kind: Kind = .reminder
+    @Published var kind: Kind = .reminder
     @Published var compact = false
-    @Published var posture: Posture = .sitting
     @Published var seconds = 0
-    /// The length of the break in seconds.
-    @Published var total = TimerEngine.awayDuration
+    /// The length of the interval in seconds.
+    @Published var total = TimerEngine.deskDuration
     /// When the break ends.
     @Published var until: Date?
+    @Published var cue = BreakCue.all[0]
+    /// The time of day.
+    @Published var wallClock = ""
     @Published var canUndoBreak = false
     @Published var isLongBreak = false
+    @Published var longBreakNext = false
+    @Published var snoozed = false
     @Published var pendingPosture: Posture?
     @Published var skipNextSwitch = false
     @Published var thing = OneThing()
+    /// The pointer is on the card.
+    @Published var pointed = false
 
     var nextPostureChange: Posture? {
-        guard kind == .onBreak, !skipNextSwitch else { return nil }
-        return pendingPosture
+        kind == .onBreak && !skipNextSwitch ? pendingPosture : nil
     }
 
     static func visibleKind(for engine: TimerEngine) -> Kind? {
         switch engine.state {
-        case .away: return engine.breakHidden ? nil : .onBreak
+        case .away: return engine.breakHidden || engine.breakUncovered ? nil : .onBreak
         case .desk: return engine.reminderVisible ? .reminder : nil
         case .paused: return nil
         }
-    }
-
-    func show(_ kind: Kind, seconds: Int) {
-        self.kind = kind
-        self.seconds = seconds
     }
 }
 
@@ -281,222 +331,74 @@ final class CardPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// The card never becomes key, so its buttons must react to the first click
+/// Covers one screen, with the menu bar. Keys stop here: the app behind it cannot be seen.
+final class BreakPanel: NSPanel {
+    var onKey: (NSEvent) -> Bool = { _ in false }
+    var onKeyboardLost: () -> Void = {}
+    /// While it fades out, it no longer asks for the keyboard.
+    var givesKeyboardBack = false
+
+    init(frame: NSRect) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        setFrame(frame, display: false)
+        animationBehavior = .none
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isMovable = false
+        // Over app windows and the menu bar, under the panel of Stanza.
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        setAccessibilityLabel("Stanza break")
+    }
+
+    override var canBecomeKey: Bool { !givesKeyboardBack }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown, .keyUp: _ = onKey(event)
+        default: super.sendEvent(event)
+        }
+    }
+
+    /// Command keys come here first.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool { onKey(event) }
+
+    override func resignKey() {
+        super.resignKey()
+        onKeyboardLost()
+    }
+}
+
+/// These windows need not be key, so their buttons must react to the first click
 /// instead of spending it on focusing the window.
 final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    var onPointer: ((Bool) -> Void)?
+    private var tracking: NSTrackingArea?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
 
-struct BreakCardView: View {
-    @ObservedObject var model: CardModel
-    let onBreak: () -> Void
-    let onSnooze: (_ minutes: Int) -> Void
-    var onLength: (_ minutes: Int) -> Void = { _ in }
-    let onBack: () -> Void
-    let onClose: () -> Void
-    var onUndo: () -> Void = {}
-    var onCheck: () -> Void = {}
-    var onUncheck: () -> Void = {}
-    var onToggleSkip: () -> Void = {}
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var compact: Bool { model.compact }
-    private var size: NSSize { compact ? BreakAlertController.compactSize : BreakAlertController.cardSize }
-    private var onABreak: Bool { model.kind == .onBreak }
-    private var complete: Bool { onABreak && model.seconds <= 0 }
-    private var theme: Theme { .of(scheme, alert: !onABreak) }
-    private var next: String? { model.thing.current.map { "Next: " + $0 } }
-    private var hasSwitchBanner: Bool { onABreak && !complete && model.pendingPosture != nil }
-
-    private var headline: String {
-        if complete {
-            if let change = model.nextPostureChange {
-                return change == .standing ? "Stand up next" : "Sit down next"
-            }
-            return "Break complete"
-        }
-        return onABreak ? (model.isLongBreak ? "Long break" : "On a break") : "Time to move"
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard onPointer != nil else { return }
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds.insetBy(dx: Glass.shadowRoom, dy: Glass.shadowRoom),
+                                  options: [.activeAlways, .mouseEnteredAndExited], owner: self)
+        addTrackingArea(area)
+        tracking = area
     }
 
-    var body: some View {
-        ZStack {
-            content
-                .id(headline)
-                .transition(swap)
-        }
-        .animation(.default, value: headline)
-        .padding(compact ? 15 : 18)
-        .frame(width: size.width, height: size.height)
-        .foregroundStyle(theme.ink)
-        .background(surface.animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.3), value: onABreak))
-        .overlay(alignment: .topTrailing) { closeButton }
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        if event.trackingArea === tracking { onPointer?(true) }
     }
 
-    // The shadow belongs to the shape behind the words. A new second on the
-    // clock then never draws the shadow again.
-    private var surface: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        let dark = scheme == .dark
-        return shape.fill(theme.ground)
-            .shadow(color: .black.opacity(dark ? 0.45 : 0.22), radius: 14, y: 8)
-            .overlay(shape.strokeBorder(theme.line, lineWidth: 1))
-    }
-
-    // Let outgoing text clear before its replacement becomes legible.
-    private var swap: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: reduceMotion ? 0.08 : 0.17)
-                        .delay(reduceMotion ? 0.04 : 0.09)),
-                    removal: .opacity.animation(.easeIn(duration: reduceMotion ? 0.05 : 0.11)))
-    }
-
-    private var hasThingText: Bool {
-        onABreak ? next != nil : model.thing.shown != nil
-    }
-
-    private var ringSize: CGFloat {
-        if compact {
-            if hasSwitchBanner { return hasThingText ? 96 : 108 }
-            return hasThingText && !complete ? 112 : 124
-        }
-        if complete { return model.pendingPosture != nil ? 160 : 176 }
-        if hasSwitchBanner { return hasThingText ? 116 : 128 }
-        return 152
-    }
-
-    private var content: some View {
-        VStack(spacing: 0) {
-            if onABreak && !complete {
-                HStack(spacing: 5) {
-                    if model.isLongBreak { TomatoMark(size: 13, theme: theme) }
-                    Text(TimerEngine.until(headline, model.until))
-                }
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted)
-                .accessibilityAddTraits(.isHeader)
-            } else {
-                Text(headline)
-                    .font(.system(size: compact ? 18 : 21, weight: .semibold)).tracking(-0.4)
-                    .foregroundStyle(complete && model.nextPostureChange != nil ? theme.accent : theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            if complete {
-                Text("Type or move the mouse to start.")
-                    .font(.system(size: 13)).foregroundStyle(theme.muted).padding(.top, 3)
-            }
-            Spacer(minLength: 4)
-            RingClock(seconds: model.seconds, total: onABreak ? model.total : TimerEngine.deskDuration,
-                      onBreak: onABreak, theme: theme, size: ringSize)
-            Spacer(minLength: 4)
-            if onABreak {
-                if complete, let pending = model.pendingPosture {
-                    let current = pending.opposite
-                    Button(model.skipNextSwitch
-                           ? (pending == .standing ? "Stand up next instead" : "Sit down next instead")
-                           : "Stay \(current.title.lowercased()) instead",
-                           action: onToggleSkip)
-                        .buttonStyle(CalmButton(theme: theme, kind: .plain))
-                } else {
-                    VStack(spacing: 6) {
-                        if let pending = model.pendingPosture {
-                            PostureSwitchBanner(target: pending, skipped: model.skipNextSwitch,
-                                                compact: compact, theme: theme, onToggle: onToggleSkip)
-                        }
-                        if let next {
-                            Text(next)
-                                .font(.system(size: compact ? 12.5 : 13.5))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(hasSwitchBanner ? 1 : 2).truncationMode(.tail)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            } else if let thing = model.thing.shown {
-                ThingLabel(text: thing, done: model.thing.current == nil, theme: theme,
-                           onCheck: onCheck, onUncheck: onUncheck)
-            }
-            Spacer(minLength: 4)
-            if !complete { actions }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    @ViewBuilder private var actions: some View {
-        VStack(spacing: compact ? 7 : 10) {
-            if onABreak {
-                HStack(spacing: 8) {
-                    Button("Back to desk", action: onBack).buttonStyle(CalmButton(theme: theme, wide: true))
-                    if model.canUndoBreak {
-                        Button("Undo", action: onUndo).buttonStyle(CalmButton(theme: theme, wide: true))
-                            .accessibilityLabel("Undo break").help("Restore the previous desk countdown")
-                    }
-                }
-                MinuteRow(title: "Break for", minutes: TimerEngine.breakMinutes, selected: model.total / 60, theme: theme,
-                          allowed: { model.seconds + $0 * 60 - model.total > 0 }, action: onLength)
-            } else {
-                Button(action: onBreak) {
-                    HStack(spacing: 6) {
-                        PostureIcon.away.panelImage
-                        Text("Break")
-                    }
-                }
-                .buttonStyle(CalmButton(theme: theme, kind: .main, wide: true))
-                .help("Start a 5-minute break. You can then make it 2 or 15.")
-                MinuteRow(title: "Snooze for", minutes: TimerEngine.snoozeMinutes, theme: theme, action: onSnooze)
-            }
-        }
-    }
-
-    private var closeButton: some View {
-        Button(action: onClose) {
-            Image(systemName: "xmark")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(theme.muted)
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(3)
-        .accessibilityLabel(onABreak ? "Hide break timer" : "Dismiss reminder")
-        .help(onABreak ? "Hide timer. The break continues in the menu bar." : "Dismiss for this interval. The timer stays overdue.")
-        .accessibilityHint(onABreak ? "The break continues in the menu bar." : "No more prompts this interval. The timer stays overdue.")
-    }
-}
-
-/// Calm notice shown during a break when the next session changes posture.
-struct PostureSwitchBanner: View {
-    let target: Posture
-    let skipped: Bool
-    var compact = false
-    let theme: Theme
-    let onToggle: () -> Void
-
-    var body: some View {
-        let current = target.opposite
-        HStack(spacing: 6) {
-            if !skipped {
-                target.icon.smallImage
-                    .foregroundStyle(theme.accent)
-            }
-            Text(skipped
-                 ? "Staying \(current.title.lowercased())"
-                 : (target == .standing ? "Stand up next" : "Sit down next"))
-                .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
-                .foregroundStyle(skipped ? theme.muted : theme.accent)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button(skipped ? "Undo" : "Stay \(current.title.lowercased())", action: onToggle)
-                .buttonStyle(.plain)
-                .font(.system(size: compact ? 11 : 11.5, weight: .medium))
-                .foregroundStyle(theme.muted)
-                .underline()
-                .lineLimit(1)
-        }
-        .padding(.horizontal, compact ? 8 : 10)
-        .padding(.vertical, compact ? 6 : 7)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(theme.accent.opacity(0.11))
-        )
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if event.trackingArea === tracking { onPointer?(false) }
     }
 }

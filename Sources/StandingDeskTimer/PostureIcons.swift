@@ -12,70 +12,13 @@ extension Posture {
 enum PostureIcon {
     case sitting, standing, away
 
-    /// Fixed, so the status item does not change width with the icon.
-    private static let modeIconCanvas = NSSize(width: 30, height: 18)
-
-    var panelImage: Image {
-        Image(nsImage: glyph(panel: true)).renderingMode(.template)
+    /// Takes the colour of the words beside it.
+    func image(side: CGFloat) -> Image {
+        Image(nsImage: glyph(side: side)).renderingMode(.template)
     }
 
-    /// Smaller figure for compact headers and banners.
-    var smallImage: Image {
-        Image(nsImage: glyph(side: 13)).renderingMode(.template)
-    }
-
-    func statusImage(paused: Bool, meeting: Bool) -> NSImage {
-        let title: String
-        switch self {
-        case .sitting: title = "Sitting"
-        case .standing: title = "Standing"
-        case .away: title = "Away"
-        }
-        let mode = glyph(panel: false)
-        let camera = meeting ? Self.symbol(["video.fill", "video"], 13, .regular) : nil
-        let bars = (paused || meeting) ? Self.symbol(["pause.fill", "pause"], 12, .regular) : nil
-        let image = NSImage(size: Self.modeIconCanvas, flipped: false) { bounds in
-            if let camera {
-                Self.draw(camera, center: bounds.midX, maxSize: bounds.size)
-            } else if let bars {
-                // Leave a 2 pt gap even for a wide seated glyph.
-                Self.draw(bars, center: 6.5, maxSize: NSSize(width: 11, height: 16))
-                Self.draw(mode, center: 21.5, maxSize: NSSize(width: 15, height: 15), alpha: 0.4)
-            } else {
-                Self.draw(mode, center: bounds.midX, maxSize: bounds.size)
-            }
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = meeting ? TimerEngine.meetingCaption : paused ? "Paused, " + title : title
-        return image
-    }
-
-    private static func draw(_ image: NSImage, center: CGFloat, maxSize: NSSize, alpha: CGFloat = 1) {
-        let size = image.size
-        let k = min(1, maxSize.width / size.width, maxSize.height / size.height)
-        let rect = NSRect(x: center - size.width * k / 2, y: 9 - size.height * k / 2,
-                          width: size.width * k, height: size.height * k)
-        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: alpha)
-    }
-
-    private static func symbol(_ names: [String], _ size: CGFloat, _ weight: NSFont.Weight) -> NSImage? {
-        for name in names {
-            if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: size, weight: weight)) {
-                return image
-            }
-        }
-        return nil
-    }
-
-    private func glyph(panel: Bool) -> NSImage {
-        glyph(side: panel ? 16 : 18, panel: panel)
-    }
-
-    private func glyph(side: CGFloat, panel: Bool = true) -> NSImage {
-        // Draw in an 18 pt square with the origin at top left. The status
-        // canvas and the panel can tint the same alpha mask independently.
+    private func glyph(side: CGFloat) -> NSImage {
+        // Draw in an 18 pt square with the origin at top left.
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
@@ -84,7 +27,7 @@ enum PostureIcon {
             t.scaleX(by: side / 18, yBy: -side / 18)
             t.concat()
             NSColor.black.set()
-            let extra: CGFloat = panel ? 0.15 : 0
+            let extra: CGFloat = 0.15
             func head(_ x: CGFloat, _ y: CGFloat = 2.8) {
                 let r = 1.8 + extra / 2
                 NSBezierPath(ovalIn: NSRect(x: x-r, y: y-r, width: 2*r, height: 2*r)).fill()
@@ -130,7 +73,6 @@ enum PostureIcon {
 struct TomatoMark: View {
     var size: CGFloat = 14
     var active = true
-    let theme: Theme
 
     var body: some View {
         Canvas { context, canvas in
@@ -145,7 +87,7 @@ struct TomatoMark: View {
             body.addCurve(to: p(2.4, 10.7), control1: p(5.4, 16.3), control2: p(2.4, 14.3))
             body.addCurve(to: p(9, 6.1), control1: p(2.4, 6.8), control2: p(6.2, 5.1))
             body.closeSubpath()
-            context.fill(body, with: .color(active ? theme.slice : theme.muted.opacity(0.65)))
+            context.fill(body, with: .color(active ? Color(hex: 0xF4553B) : .gray.opacity(0.7)))
 
             // Tiny stem and two calyx leaves.
             var stem = Path()
@@ -154,7 +96,7 @@ struct TomatoMark: View {
             stem.move(to: p(5.6, 4.7))
             stem.addQuadCurve(to: p(9, 5.7), control: p(7.4, 4.4))
             stem.addQuadCurve(to: p(12.4, 4.7), control: p(10.6, 4.4))
-            let leafColor = active ? Color(hex: 0x3D8B4F) : theme.muted.opacity(0.65)
+            let leafColor = active ? Color(hex: 0x52B06A) : .gray.opacity(0.7)
             context.stroke(stem, with: .color(leafColor),
                            style: StrokeStyle(lineWidth: 1.55 * s, lineCap: .round, lineJoin: .round))
         }
