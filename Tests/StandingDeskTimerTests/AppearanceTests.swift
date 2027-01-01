@@ -245,6 +245,14 @@ final class AppearanceTests: XCTestCase {
             }
             let button = try laid(theme.quiet, on: ground)
             XCTAssertGreaterThanOrEqual(contrast(try laid(theme.ink, on: button), button), 4.5)
+            // The ring: in light the pale end is softer, and Increase Contrast deepens it. The digits say the same.
+            for onBreak in [false, true] {
+                let usual = try theme.ringColors(onBreak: onBreak, strong: false).map { contrast(try laid($0, on: ground), ground) }
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(usual.max()), 3)
+                for color in theme.ringColors(onBreak: onBreak, strong: true) {
+                    XCTAssertGreaterThanOrEqual(contrast(try laid(color, on: ground), ground), 3, "Increase Contrast, ring")
+                }
+            }
         }
         for color in Theme.strongColors {
             XCTAssertGreaterThanOrEqual(contrast(SIMD3(1, 1, 1), try laid(color, on: .zero)), 4.5, "Increase Contrast")

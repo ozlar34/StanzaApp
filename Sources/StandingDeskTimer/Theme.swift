@@ -34,10 +34,19 @@ struct Theme {
     static let strongColors = [Color(hex: 0xC2410C), Color(hex: 0xB3261E)]
     static let warm = LinearGradient(colors: warmColors, startPoint: .topLeading, endPoint: .bottomTrailing)
     static let cool = LinearGradient(colors: coolColors, startPoint: .top, endPoint: .bottom)
-    /// The ring of a break. Deeper on light glass, where the pale end would vanish.
-    var cool: LinearGradient {
-        dark ? Self.cool : LinearGradient(colors: [Color(hex: 0x58C0F0), Color(hex: 0x2F7BF0)], startPoint: .top, endPoint: .bottom)
+    /// The ring. The break is deeper on light glass, where the pale end would vanish.
+    /// `strong` is for Increase Contrast: on light glass both ends then reach 3:1.
+    func ring(onBreak: Bool, strong: Bool) -> LinearGradient {
+        let colors = ringColors(onBreak: onBreak, strong: strong)
+        return LinearGradient(colors: colors, startPoint: onBreak ? .top : .topLeading, endPoint: onBreak ? .bottom : .bottomTrailing)
     }
+
+    func ringColors(onBreak: Bool, strong: Bool) -> [Color] {
+        if dark { return onBreak ? Self.coolColors : Self.warmColors }
+        if onBreak { return strong ? [Color(hex: 0x2F7BF0), Color(hex: 0x1F5FD0)] : [Color(hex: 0x58C0F0), Color(hex: 0x2F7BF0)] }
+        return strong ? Self.strongColors : Self.warmColors
+    }
+
     static let strong = LinearGradient(colors: strongColors, startPoint: .topLeading, endPoint: .bottomTrailing)
     /// The time on the break screen.
     static let glowText = LinearGradient(colors: [Color(hex: 0xFFCCA8), Color(hex: 0xFF9E8F)], startPoint: .top, endPoint: .bottom)
@@ -121,16 +130,26 @@ struct Glow: View {
 
     var body: some View {
         Group {
+            #if compiler(>=6.0)
             if #available(macOS 15, *), !TestCopy.plainLook {
                 MeshGradient(width: 4, height: 4, points: Self.points, colors: Self.colors.map(Color.init(hex:)), smoothsColors: true)
-            } else if let still = Self.still {
-                Image(decorative: still, scale: 1).resizable().interpolation(.high)
             } else {
-                Color(hex: 0x141E6E)
+                picture
             }
+            #else
+            picture
+            #endif
         }
         .overlay(RadialGradient(colors: [.black.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: shade))
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let still = Self.still {
+            Image(decorative: still, scale: 1).resizable().interpolation(.high)
+        } else {
+            Color(hex: 0x141E6E)
+        }
     }
 
     /// The same gradient as a small picture for macOS 13 and 14. Nearby points

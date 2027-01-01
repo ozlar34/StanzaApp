@@ -10,6 +10,7 @@ struct RingClock: View {
     let theme: Theme
     var size: CGFloat = 178
     var paused = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var done: Bool { onBreak && seconds <= 0 }
     /// Full again when the time is over, so the ring itself asks you to move.
@@ -23,12 +24,12 @@ struct RingClock: View {
         ZStack {
             Circle().stroke(theme.track, lineWidth: width)
             Circle().trim(from: 0, to: fraction)
-                .stroke(paused ? AnyShapeStyle(theme.ink.opacity(0.35)) : AnyShapeStyle(onBreak ? theme.cool : Theme.warm),
+                .stroke(paused ? AnyShapeStyle(theme.ink.opacity(0.35)) : AnyShapeStyle(theme.ring(onBreak: onBreak, strong: contrast == .increased)),
                         style: StrokeStyle(lineWidth: width, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             if done {
                 Image(systemName: "checkmark").font(.system(size: size * 0.27, weight: .semibold))
-                    .foregroundStyle(paused ? AnyShapeStyle(theme.muted) : AnyShapeStyle(theme.cool))
+                    .foregroundStyle(paused ? AnyShapeStyle(theme.muted) : AnyShapeStyle(theme.ring(onBreak: true, strong: contrast == .increased)))
             } else {
                 Text(time)
                     .font(.system(size: size * 0.24, weight: .semibold)).tracking(-0.8).monospacedDigit()

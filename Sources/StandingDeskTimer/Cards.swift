@@ -131,13 +131,15 @@ private struct SmallRing: View {
     let fraction: Double
     let done: Bool
     let theme: Theme
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var colour: LinearGradient { theme.ring(onBreak: true, strong: contrast == .increased) }
 
     var body: some View {
         ZStack {
             Circle().stroke(theme.track, lineWidth: 4)
-            Circle().trim(from: 0, to: fraction).stroke(theme.cool, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+            Circle().trim(from: 0, to: fraction).stroke(colour, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            if done { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(theme.cool) }
+            if done { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(colour) }
             else { PostureIcon.away.image(side: 19).opacity(0.8) }
         }
         .frame(width: 38, height: 38).padding(2)
