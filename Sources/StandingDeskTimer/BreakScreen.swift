@@ -71,8 +71,8 @@ struct BreakScreen: View {
                 .arrives(arrived, after: 0.25, rise: 2 * unit)
             }
             Text(time)
-                .font(.system(size: (upright ? 26.5 : 24.5) * unit)).tracking(-unit).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.5).frame(height: 23 * unit)
+                .font(.system(size: (upright && time.count < 5 ? 26.5 : 24.5) * unit)).tracking(-unit).monospacedDigit()
+                .fixedSize().frame(height: 23 * unit)
                 .offset(x: timeShift)
                 .shadow(color: .black.opacity(0.35), radius: 2 * unit, y: unit)
                 .accessibilityLabel(TimerEngine.spokenTime(model.seconds))

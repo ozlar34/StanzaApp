@@ -86,4 +86,44 @@ final class CenteringTests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(try shift(band, bright: 600).width), 8, "\(seconds)")
         }
     }
+
+    /// The time keeps its full size and no side of it is cut off: the drawn digits are as wide as their letters.
+    /// On all three screens one unit is about 11.5 pt.
+    @MainActor func testTheLargeTimeIsWhole() throws {
+        _ = NSApplication.shared
+        let model = CardModel()
+        model.kind = .onBreak
+        model.total = 1800
+        for size in [CGSize(width: 2560, height: 1440), CGSize(width: 1080, height: 1920), CGSize(width: 768, height: 1366)] {
+            for seconds in [288, 900] {
+                model.seconds = seconds
+                let screen = BreakScreen(model: model, hold: BreakHold(allowed: { _ in true }, done: { _ in }), size: size, actions: CardActions())
+                let host = NSHostingView(rootView: screen)
+                host.frame.size = size
+                let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                defer { window.contentView = nil }
+                let rep = try XCTUnwrap(NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4,
+                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                rep.size = size
+                host.cacheDisplay(in: host.bounds, to: rep)
+                let data = try XCTUnwrap(rep.bitmapData)
+                // Only the digits: under the time of day and over the words.
+                let band = Int(size.height * 0.2)..<Int(size.height * 0.44)
+                func bright(_ x: Int) -> Int {
+                    band.filter { y in let p = data + y * rep.bytesPerRow + x * 4; return Int(p[0]) + Int(p[1]) + Int(p[2]) > 690 }.count
+                }
+                let columns = (0..<rep.pixelsWide).filter { bright($0) > 0 }
+                let first = try XCTUnwrap(columns.first), last = try XCTUnwrap(columns.last)
+                let time = TimerEngine.short(seconds)
+                let font = NSFont.monospacedDigitSystemFont(ofSize: (size.width < size.height && time.count < 5 ? 26.5 : 24.5) * 11.5, weight: .regular)
+                let whole = NSAttributedString(string: time, attributes: [.font: font, .kern: -11.5]).size().width
+                XCTAssertGreaterThan(Double(last - first), whole * 0.86, "\(size) \(time)")
+                XCTAssertGreaterThan(first, 20, "\(size) \(time)")
+                XCTAssertLessThan(last, rep.pixelsWide - 20, "\(size) \(time)")
+            }
+        }
+    }
 }
