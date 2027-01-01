@@ -133,10 +133,15 @@ struct SnoozePills: View {
     let minutes: [Int]
     let ink: Color
     var height: CGFloat = 34
+    /// Set on the cards and the break screen: keys of one width with this corner, not pills that share the row.
+    var corner: CGFloat?
+    var scale: CGFloat = 1
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(minutes, id: \.self) { HoldButton(hold: hold, ink: ink, action: .snooze($0), width: nil, height: height) }
+        HStack(spacing: (corner == nil ? 8 : 5) * scale) {
+            ForEach(minutes, id: \.self) {
+                HoldButton(hold: hold, ink: ink, action: .snooze($0), scale: scale, width: corner == nil ? nil : 46, height: height, corner: corner)
+            }
         }
     }
 }
@@ -146,43 +151,45 @@ struct SnoozeLabel: View {
     @ObservedObject var hold: BreakHold
     let color: Color
     var size: CGFloat = 12.5
+    /// The colour while you hold. Without it the words keep theirs.
+    var holding: Color?
 
     var body: some View {
         // Both are always there, so the pills keep their place.
         ZStack(alignment: .leading) {
-            Text("Hold to snooze").opacity(hold.isSnoozing ? 0 : 1)
-            Text("Keep holding…").opacity(hold.isSnoozing ? 1 : 0)
+            Text("Hold to snooze").foregroundStyle(color).opacity(hold.isSnoozing ? 0 : 1)
+            Text("Keep holding…").foregroundStyle(holding ?? color).opacity(hold.isSnoozing ? 1 : 0)
         }
-        .font(.system(size: size, weight: .medium)).foregroundStyle(color).lineLimit(1).fixedSize()
+        .font(.system(size: size, weight: .medium)).lineLimit(1).fixedSize()
         .accessibilityHidden(true)
     }
 }
 
-/// The length of this break, in one capsule. Shorter lengths that already passed are dimmed.
+/// The length of this break. Shorter lengths that already passed are dimmed.
 struct BreakLength: View {
     @ObservedObject var model: CardModel
     let ink: Color
     var scale: CGFloat = 1
     var labelled = true
     let action: (Int) -> Void
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2 * scale) {
             if labelled {
-                Text("Length").font(.system(size: 12.5 * scale, weight: .medium)).foregroundStyle(ink.opacity(0.7))
-                    .fixedSize().padding(.leading, 9 * scale).padding(.trailing, 5 * scale).accessibilityHidden(true)
+                Text("Length").font(.system(size: 12.5 * scale, weight: .medium)).foregroundStyle(ink.opacity(0.62))
+                    .fixedSize().padding(.horizontal, 7 * scale).accessibilityHidden(true)
             }
             ForEach(model.breakLengths, id: \.self) { value in
                 let chosen = value * 60 == model.total
                 let allowed = chosen || model.seconds + value * 60 - model.total > 0
+                let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
                 Button { action(value) } label: {
                     Text("\(value)′").monospacedDigit()
-                        .font(.system(size: 14 * scale, weight: .semibold))
-                        .foregroundStyle(ink.opacity(chosen ? 1 : allowed ? 0.66 : 0.25))
-                        .frame(width: 38 * scale, height: 30 * scale)
-                        .background(Capsule().fill(ink.opacity(chosen ? (scheme == .dark ? 0.2 : 0.12) : 0)))
-                        .contentShape(Capsule())
+                        .font(.system(size: 14 * scale, weight: chosen ? .semibold : .medium))
+                        .foregroundStyle(ink.opacity(chosen ? 1 : allowed ? 0.6 : 0.22))
+                        .frame(width: 42 * scale, height: 34 * scale)
+                        .background(shape.fill(ink.opacity(chosen ? 0.16 : 0)))
+                        .contentShape(shape)
                 }
                 .buttonStyle(.plain)
                 .disabled(!allowed)
@@ -191,9 +198,6 @@ struct BreakLength: View {
                 .help("Make this break \(value) minutes long")
             }
         }
-        .padding(4 * scale)
-        .background(Capsule().fill(ink.opacity(scheme == .dark ? 0.08 : 0.04)))
-        .overlay(Capsule().strokeBorder(ink.opacity(0.14), lineWidth: 0.8).allowsHitTesting(false))
     }
 }
 
@@ -206,6 +210,10 @@ struct HoldButton: View {
     /// Fixed, so the button keeps its size when the words change.
     var width: CGFloat? = 164
     var height: CGFloat = 38
+    /// A pill without it.
+    var corner: CGFloat?
+    /// The key that does the same, shown small after the words.
+    var hint: String?
     @State private var fill: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
 
@@ -231,19 +239,24 @@ struct HoldButton: View {
     }
 
     var body: some View {
-        Text(words)
-            .font(.system(size: 14 * scale, weight: .semibold))
+        let shape = RoundedRectangle(cornerRadius: (corner ?? height / 2) * scale, style: .continuous)
+        HStack(spacing: 7 * scale) {
+            Text(words).font(.system(size: 14 * scale, weight: .semibold))
+            if let hint { KeyHint(key: hint, scale: scale).opacity(held ? 0 : 1) }
+        }
             .lineLimit(1)
             .foregroundStyle(fill > 0 ? .white : ink)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .frame(width: width.map { $0 * scale }, height: height * scale)
             .background {
-                Capsule().fill(ink.opacity(scheme == .dark ? 0.13 : 0.07))
+                shape.fill(corner == nil ? ink.opacity(scheme == .dark ? 0.13 : 0.07) : scheme == .dark ? .white.opacity(0.08) : .white.opacity(0.72))
                 LeadingPart(part: fill).fill(LinearGradient(colors: Theme.warmColors, startPoint: .leading, endPoint: .trailing))
             }
-            .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [ink.opacity(scheme == .dark ? 0.34 : 0.14), ink.opacity(0.08)],
-                                                          startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(LinearGradient(colors: [ink.opacity(scheme == .dark ? 0.34 : 0.14), ink.opacity(0.08)],
+                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+            // While one snooze time is held, the others step back.
+            .opacity(hold.isSnoozing && !held && action != .skip ? 0.48 : 1)
             .onChange(of: held) { held in
                 withAnimation(held ? .linear(duration: hold.seconds(action)) : .easeOut(duration: BreakHold.drain)) { fill = held ? 1 : 0 }
             }
@@ -254,6 +267,20 @@ struct HoldButton: View {
             .accessibilityHint(help)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { held ? hold.end(.assist) : hold.begin(.assist, action) }
+    }
+}
+
+/// "Esc" or "⌘Z" beside the words of a button on the break screen.
+struct KeyHint: View {
+    let key: String
+    var scale: CGFloat = 1
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 4.5 * scale, style: .continuous)
+        Text(key).font(.system(size: 10.5 * scale, weight: .semibold)).opacity(0.5)
+            .padding(.horizontal, 5 * scale).padding(.vertical, 2 * scale)
+            .background(shape.fill(.white.opacity(0.07))).overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+            .accessibilityHidden(true)
     }
 }
 
@@ -308,13 +335,15 @@ struct NextPosture: View {
     let skipped: Bool
     let ink: Color
     var scale: CGFloat = 1
+    /// The colour of the figure. Without it the figure has the colour of the words.
+    var accent: Color?
     let onToggle: () -> Void
 
     private func words(_ posture: Posture) -> String { posture == .standing ? "Stand up" : "Sit down" }
 
     var body: some View {
         HStack(spacing: 7 * scale) {
-            (skipped ? target.opposite : target).icon.image(side: 15 * scale).opacity(0.75)
+            (skipped ? target.opposite : target).icon.image(side: 15 * scale).foregroundStyle(accent ?? ink.opacity(0.75))
             Text(skipped ? "Stay \(target.opposite.title.lowercased())" : words(target) + " next")
                 .font(.system(size: 14 * scale, weight: .medium)).lineLimit(1)
             Button(action: onToggle) {

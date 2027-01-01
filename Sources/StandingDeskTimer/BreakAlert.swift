@@ -68,6 +68,7 @@ final class BreakAlertController {
         }
         set(\.kind, kind)
         set(\.total, engine.intervalSeconds)
+        set(\.lead, engine.warningSeconds)
         set(\.until, engine.deadline)
         set(\.canUndoBreak, engine.canUndoBreak)
         set(\.isLongBreak, engine.isLongBreak)
@@ -146,7 +147,7 @@ final class BreakAlertController {
             panel.onKeyboardLost = { [weak self] in self?.hold.end(.escape) }
             let host: NSView = screen == first || others == .same
                 ? FirstClickHostingView(rootView: BreakScreen(model: model, hold: hold, size: screen.frame.size, actions: actions))
-                : FirstClickHostingView(rootView: QuietScreen(look: others, size: screen.frame.size))
+                : FirstClickHostingView(rootView: QuietScreen(model: model, look: others, size: screen.frame.size))
             host.frame = NSRect(origin: .zero, size: screen.frame.size)
             host.wantsLayer = true
             host.layer?.allowsGroupOpacity = true
@@ -307,6 +308,8 @@ final class CardModel: ObservableObject {
     @Published var seconds = 0
     /// The length of the interval in seconds.
     @Published var total = TimerSettings().work * 60
+    /// How many seconds before the break the card comes.
+    @Published var lead = TimerSettings().warning
     /// When the break ends.
     @Published var until: Date?
     @Published var cue = BreakCue.all[0]

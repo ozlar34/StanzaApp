@@ -257,17 +257,14 @@ final class AppearanceTests: XCTestCase {
         for color in Theme.strongColors {
             XCTAssertGreaterThanOrEqual(contrast(SIMD3(1, 1, 1), try laid(color, on: .zero)), 4.5, "Increase Contrast")
         }
-        // The break screen, in the middle where the words are.
-        let still = try XCTUnwrap(Glow.still)
-        let picture = NSBitmapImageRep(cgImage: still)
-        for x in stride(from: still.width / 5, to: still.width * 4 / 5, by: 8) {
-            for y in stride(from: still.height / 4, to: still.height * 3 / 4, by: 8) {
-                let c = try XCTUnwrap(picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                let ground = SIMD3(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
-                for words in [Color.white, Color(hex: 0xCCD6FF), Color(hex: 0xFF9E8F)] {
-                    XCTAssertGreaterThanOrEqual(contrast(try laid(words, on: ground), ground), 3, "Large words at \(x), \(y)")
-                }
-            }
+        // The break screen: the line under the title on the lightest part of each sky, under its
+        // light, and the time of day at the top.
+        for tone in [Dusk.Tone.rest, .long, .over] {
+            let sky = Dusk(tone: tone)
+            let low = try laid(Color(hex: sky.lights[0].colour).opacity(sky.lights[0].strength), on: try laid(Color(hex: sky.sky[2]), on: .zero))
+            XCTAssertGreaterThanOrEqual(contrast(try laid(Color(hex: 0xD6E0EE).opacity(0.84), on: low), low), 4.5, "\(tone)")
+            let top = try laid(Color(hex: sky.sky[1]), on: .zero)
+            XCTAssertGreaterThanOrEqual(contrast(try laid(Color(hex: 0xF4F6FA).opacity(0.62), on: top), top), 4.5, "\(tone)")
         }
     }
 
@@ -372,22 +369,28 @@ final class AppearanceTests: XCTestCase {
                         card(.posture, compact) { _ in }
                     }
                 }
-                card(.onBreak, true) { $0.seconds = 288; $0.total = 300; $0.canSnooze = true }
+                VStack(spacing: 0) {
+                    card(.onBreak, true) { $0.seconds = 288; $0.total = 300; $0.canSnooze = true; $0.pendingPosture = .standing }
+                    card(.onBreak, true) { $0.seconds = 0; $0.total = 300 }
+                }
             }
             try render(cards.background(Color(hex: 0x8FA9D6)).environment(\.colorScheme, scheme), "cards-" + (scheme == .light ? "light" : "dark"))
         }
         for look in [OtherScreens.gradient, .black, .dim] {
-            try render(QuietScreen(look: look, size: CGSize(width: 540, height: 300)), "other-" + look.rawValue)
+            try render(QuietScreen(model: CardModel(), look: look, size: CGSize(width: 540, height: 300)), "other-" + look.rawValue)
         }
         let model = CardModel()
         model.kind = .onBreak
         model.total = 300
         model.wallClock = "14:20"
-        for (name, seconds) in [("walk", 288), ("far", 200), ("over", 0)] {
+        for (name, seconds) in [("walk", 288), ("far", 200), ("long", 700), ("over", 0)] {
             model.seconds = seconds
-            model.cue = BreakCue.all[name == "far" ? 1 : 0]
+            model.isLongBreak = name == "long"
+            model.total = name == "long" ? 900 : 300
+            model.cue = BreakCue.all[name == "far" ? 1 : name == "long" ? 2 : 0]
             model.canSnooze = name == "walk"
-            for (shape, size) in [("wide", CGSize(width: 1720, height: 720)), ("tall", CGSize(width: 540, height: 960))] {
+            model.pendingPosture = name == "far" ? nil : .standing
+            for (shape, size) in [("wide", CGSize(width: 1720, height: 720)), ("tall", CGSize(width: 540, height: 960)), ("small", CGSize(width: 1024, height: 600))] {
                 try render(BreakScreen(model: model, hold: BreakHold(allowed: { _ in true }, done: { _ in }), size: size, actions: CardActions()),
                            "break-\(name)-\(shape)")
             }

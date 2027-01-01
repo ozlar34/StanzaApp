@@ -12,9 +12,9 @@ Stanza is a native macOS menu bar companion that reminds you to move during desk
 ## A working day
 
 - **At your desk** the ring counts down 50 minutes and says what it counts to. Choose **Start break** or **Pause**. Stand up or sit down through **⋯** or a right-click on the clock in the menu bar. That keeps the countdown. Stanza uses your selection and never measures your posture.
-- **One minute before the break** a small glass card comes down: **Break coming up**. Finish your thought, or choose **Start now**. When the minute is over, the break starts by itself. The × only hides the card. The card never takes the keyboard.
+- **One minute before the break** a small card comes down: **Break coming up**. A thin orange line on it runs out with the minute. Finish your thought, or choose **Start now**. When the minute is over, the break starts by itself. The × only hides the card. The card never takes the keyboard.
 - **Not now?** Hold 5′, 10′ or 15′ for two seconds to snooze. A click does nothing. You can do this on the card, in the panel, and in the first minute of a break that came by itself.
-- **On a break** the screen you used last turns into the break screen: one suggestion, the time that is left and nothing else to read. Your other screens show only the gradient. The next break brings the next suggestion: a short walk, a look far away, some water. Change the **Length** at the bottom for this break only. When the break is over, the next input starts desk time.
+- **On a break** the screen you used last turns into the break screen: the time that is left, very large, over a line that runs out, and one suggestion. You can read it from across the room. Your other screens show only the same dark sky. The next break brings the next suggestion: a short walk, a look far away, some water. Change the **Length** at the bottom for this break only. When the break is over, the next input starts desk time.
 - **Need to go back earlier?** Hold **Hold to skip** for three seconds, or hold Escape. Letting go early changes nothing. There is no quicker way: the panel and the Stream Deck key ask for the same hold, and the menus and ⌘1 do not offer a way back while the break runs. A call, a pause or a locked screen still clears the break screen at once, and the break goes on after it.
 - **Started a break by mistake?** For the first 10 seconds of an early break, **Undo break** (⌘Z) restores the original desk or snooze deadline. A pause, lock, restart or relaunch ends the undo window.
 - **Sit / stand rhythm** (optional, in **Settings → Sit and stand**) changes your position at every break, or after 1 to 4 sessions of each. During the break before a change, Stanza shows **Stand up next** (or **Sit down next**), with **Stay sitting** or **Stay standing** beside it. After the break a small card says it again, for one minute. A session counts when four fifths of it are done, so a break that starts a little early still counts. Days start with sitting at 4 am.
@@ -63,7 +63,7 @@ The reminder leaves keyboard focus with your current application. The break scre
 | Calls | Pause for calls, and pause now |
 | Keyboard | The panel shortcut and a list of all keys |
 
-Every setting has a good default, so you need none of them. With the small card no screen is covered, and the break needs the same hold to skip. If breaks do not start by themselves, the card stays and asks you to move until you answer. New times count from now on and keep the work you already did. Your other screens can show the gradient, black, a dimmed desktop, the whole break or nothing. Turning off **Show seconds in the menu bar** shows whole minutes (`19m`) until the final minute, which keeps the menu bar calmer and saves redraws. **Restart timer** resets the current interval and preserves a pause.
+Every setting has a good default, so you need none of them. With the small card no screen is covered, and the break needs the same hold to skip. If breaks do not start by themselves, the card stays and asks you to move until you answer. New times count from now on and keep the work you already did. Your other screens can show the sky of the break, black, a dimmed desktop, the whole break or nothing. Turning off **Show seconds in the menu bar** shows whole minutes (`19m`) until the final minute, which keeps the menu bar calmer and saves redraws. **Restart timer** resets the current interval and preserves a pause.
 
 ## Install
 
@@ -92,13 +92,14 @@ Stanza saves state locally at `~/Library/Application Support/StandingDeskTimer/s
 
 ## Look and cost
 
-Stanza is glass over your desktop, with its own colours only where they say something (chosen by Oguz on 1 January 2027). Warm orange is the desk and the one main button, cool blue is the break, grey is a pause. The sign of Stanza is an orange tile with the marks of a kitchen timer and its hand at the top. The same tile is the app icon, the badge of the reminder and the Stream Deck key that asks you to move.
+Stanza is glass over your desktop, with its own colours only where they say something. Oguz chose the break screen and the cards on 1 January 2027 (the design "Meridian & Dusk"). Warm orange is the desk and the one main button, cool blue is the break, grey is a pause. The sign of Stanza is an orange tile with the marks of a kitchen timer and its hand at the top. The same tile is the app icon, the badge of the reminder and the Stream Deck key that asks you to move.
 
-- **The large dial lives in the panel only.** The reminder is a small card with one line, and the break screen is a title, a line and the time.
-- **The break screen** has its own night colours, so a wallpaper can never turn them grey. Its gradient is drawn once and stands still. The words grow with the screen.
+- **The large dial lives in the panel only.** The break screen is the time, a line with one mark for each minute, and one suggestion. Its buttons are in one dock at the foot.
+- **A card has two parts:** the words above, a tray with the buttons below, and a thin line between them that runs out with the time.
+- **The break screen** has its own dark sky, so a wallpaper can never turn it grey: cool for a break, warm for a long one, a little lighter when it is over. It stands still. The words grow with the screen.
 - **When in doubt: fewer things, a bigger title, more air.**
 - **Nothing moves all the time** except the clock: short fades and the fill of a button you hold. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
-- **Glass needs macOS 26** and the soft gradient macOS 15. Older systems get a blur with a light edge and a still picture of the same gradient.
+- **Glass needs macOS 26.** Older systems get a blur with a light edge. The cards are nearly solid, so their words are readable over any window.
 
 The colours and the glass live in `Theme.swift`, the ring and the buttons in `CalmControls.swift`, the cards in `Cards.swift`, the break in `BreakScreen.swift`, the hold in `BreakHold.swift` and every time you can choose in `TimerSettings.swift`. `swift Scripts/make-icon.swift Scripts/AppIcon.icns Sources/StandingDeskTimer/icon.png` draws the icon.
 

@@ -48,8 +48,17 @@ struct Theme {
     }
 
     static let strong = LinearGradient(colors: strongColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-    /// The time on the break screen.
-    static let glowText = LinearGradient(colors: [Color(hex: 0xFFCCA8), Color(hex: 0xFF9E8F)], startPoint: .top, endPoint: .bottom)
+
+    // The cards: the words above, a tray with the buttons below.
+    var tray: Color { dark ? .black.opacity(0.18) : ink.opacity(0.035) }
+    /// A button in the tray, and its edge.
+    var key: Color { .white.opacity(dark ? 0.08 : 0.72) }
+    var keyEdge: Color { ink.opacity(dark ? 0.11 : 0.09) }
+    var rule: Color { ink.opacity(0.08) }
+    /// "Keep holding…"
+    var holding: Color { Color(hex: dark ? 0xFF8C6B : 0xCF4326) }
+    /// The figure that says sit or stand.
+    var figure: Color { Color(hex: dark ? 0x89C4FA : 0x2468CC) }
 }
 
 extension Color {
@@ -70,6 +79,8 @@ struct Glass: ViewModifier {
     /// Room a window needs around the surface for its shadow.
     static let shadowRoom: CGFloat = 46
     var radius: CGFloat = 28
+    /// A card is nearly solid, so its words are readable over any window.
+    var solid = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
@@ -82,7 +93,7 @@ struct Glass: ViewModifier {
                 if opaque {
                     shape.fill(theme.ground)
                 } else {
-                    shape.fill(.ultraThickMaterial).overlay(shape.fill(theme.wash))
+                    shape.fill(.ultraThickMaterial).overlay(shape.fill(solid ? theme.ground.opacity(0.82) : theme.wash))
                 }
             }
             .modifier(SystemGlass(shape: shape))
@@ -110,71 +121,48 @@ private struct SystemGlass: ViewModifier {
     }
 }
 
-/// The background of the break screen: Stanza's own colours, so a wallpaper can
-/// never turn them grey. It is drawn once and stands still.
-struct Glow: View {
-    private static let colors: [UInt32] = [
-        0x0B0D2E, 0x14124A, 0x24135C, 0x3A1A66,
-        0x0C1748, 0x141E6E, 0x3A2190, 0x7A2C86,
-        0x0A2A66, 0x123A96, 0x2A2F8E, 0xB4456F,
-        0x07183F, 0x0E2B66, 0x37246B, 0xE0705A
-    ]
-    private static let points: [SIMD2<Float>] = [
-        [0, 0], [0.35, 0], [0.7, 0], [1, 0],
-        [0, 0.30], [0.28, 0.38], [0.72, 0.26], [1, 0.34],
-        [0, 0.68], [0.36, 0.72], [0.66, 0.62], [1, 0.70],
-        [0, 1], [0.3, 1], [0.68, 1], [1, 1]
-    ]
-    /// The centre is a little darker behind the words.
-    let shade: CGFloat
+/// The background of the break screen: a dark sky with a soft light low down. It has
+/// its own colours, so a wallpaper can never turn them grey, and it stands still.
+struct Dusk: View {
+    /// Cool for a break, warm for a long one, a little lighter when it is over.
+    enum Tone { case rest, long, over }
+    var tone = Tone.rest
+
+    /// The line that shows the time left.
+    var accent: Color { Color(hex: tone == .rest ? 0x76B8F6 : tone == .long ? 0xF08A5D : 0x9AD5F5) }
 
     var body: some View {
-        Group {
-            #if compiler(>=6.0)
-            if #available(macOS 15, *), !TestCopy.plainLook {
-                MeshGradient(width: 4, height: 4, points: Self.points, colors: Self.colors.map(Color.init(hex:)), smoothsColors: true)
-            } else {
-                picture
+        GeometryReader { box in
+            ZStack {
+                LinearGradient(stops: zip(sky, [0, 0.53, 1]).map { .init(color: Color(hex: $0), location: $1) },
+                               startPoint: .top, endPoint: .bottom)
+                ForEach(lights.indices, id: \.self) { index in
+                    let light = lights[index]
+                    EllipticalGradient(colors: [Color(hex: light.colour).opacity(light.strength), .clear],
+                                       startRadiusFraction: 0, endRadiusFraction: 0.36)
+                        .frame(width: 2 * light.width * box.size.width, height: 2 * light.height * box.size.height)
+                        .position(x: light.x * box.size.width, y: light.y * box.size.height)
+                }
             }
-            #else
-            picture
-            #endif
         }
-        .overlay(RadialGradient(colors: [.black.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: shade))
+        .clipped()
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder private var picture: some View {
-        if let still = Self.still {
-            Image(decorative: still, scale: 1).resizable().interpolation(.high)
-        } else {
-            Color(hex: 0x141E6E)
+    var sky: [UInt32] {
+        switch tone {
+        case .rest: return [0x090C12, 0x0E1521, 0x152234]
+        case .long: return [0x0E0B0A, 0x19120F, 0x271A14]
+        case .over: return [0x0B111A, 0x132030, 0x1F3449]
         }
     }
 
-    /// The same gradient as a small picture for macOS 13 and 14. Nearby points
-    /// share their colours, and the blur of scaling up hides the size.
-    static let still: CGImage? = {
-        let width = 192, height = 108
-        let rgb = colors.map { SIMD3<Float>(Float($0 >> 16 & 255), Float($0 >> 8 & 255), Float($0 & 255)) }
-        var pixels = [UInt8](repeating: 255, count: width * height * 4)
-        for y in 0..<height {
-            for x in 0..<width {
-                let p = SIMD2<Float>((Float(x) + 0.5) / Float(width), (Float(y) + 0.5) / Float(height))
-                var sum = SIMD3<Float>(), weights: Float = 0
-                for (i, q) in points.enumerated() {
-                    let d = p - q
-                    let weight = exp(-(d.x * d.x + d.y * d.y) / 0.035)
-                    sum += rgb[i] * weight
-                    weights += weight
-                }
-                let c = sum / max(weights, 1e-6)
-                for k in 0..<3 { pixels[(y * width + x) * 4 + k] = UInt8(min(255, max(0, c[k].rounded()))) }
-            }
+    /// Each light: its colour, how strong it is, its half size and its centre, as parts of the screen.
+    var lights: [(colour: UInt32, strength: Double, width: CGFloat, height: CGFloat, x: CGFloat, y: CGFloat)] {
+        switch tone {
+        case .rest: return [(0x4A86C4, 0.22, 0.70, 0.48, 0.5, 0.86), (0x1C2C48, 0.34, 0.52, 0.40, 0.5, 0.14)]
+        case .long: return [(0xE06C3E, 0.22, 0.72, 0.50, 0.5, 0.86), (0x663038, 0.16, 0.46, 0.42, 0.22, 0.20)]
+        case .over: return [(0x78BEE8, 0.22, 0.68, 0.52, 0.5, 0.60), (0xF4C698, 0.14, 0.54, 0.28, 0.5, 0.98)]
         }
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let data = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: data,
-                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    }()
+    }
 }

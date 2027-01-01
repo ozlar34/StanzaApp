@@ -337,11 +337,11 @@ struct StyleChoice: View {
                 .padding(4).background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x22222C)))
                 .position(x: w - 24, y: 13)
             } else {
-                Glow(shade: w * 0.5)
+                Dusk()
                 VStack(spacing: 4) {
-                    Capsule().fill(.white).frame(width: w * 0.42, height: 5)
-                    Capsule().fill(.white.opacity(0.5)).frame(width: w * 0.3, height: 2.5)
-                    Capsule().fill(Theme.glowText).frame(width: w * 0.14, height: 5).padding(.top, 4)
+                    Capsule().fill(.white).frame(width: w * 0.2, height: 7)
+                    Capsule().fill(Dusk().accent).frame(width: w * 0.42, height: 2)
+                    Capsule().fill(.white.opacity(0.5)).frame(width: w * 0.3, height: 2.5).padding(.top, 3)
                 }
                 .position(x: w / 2, y: h * 0.5)
             }
