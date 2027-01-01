@@ -32,6 +32,8 @@ struct CardView: View {
         .frame(width: compact ? Self.cornerWidth : Self.width)
         .overlay(alignment: .topTrailing) { if model.kind == .reminder { closeButton } }
         .modifier(Glass())
+        .contentShape(Rectangle())
+        .onHover { model.pointed = $0 }
         .fixedSize()
     }
 
@@ -76,6 +78,7 @@ struct CardView: View {
                 if complete {
                     heading(model.nextPostureChange.map { $0 == .standing ? "Stand up next" : "Sit down next" } ?? "Break complete",
                             "Type or move the mouse to start")
+                    Spacer(minLength: 0)
                 } else {
                     heading(model.cue.title, model.isLongBreak ? "Long break" : TimerEngine.until("Break", model.until))
                     Spacer(minLength: 0)

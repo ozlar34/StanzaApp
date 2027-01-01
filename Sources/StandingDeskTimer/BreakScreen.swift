@@ -10,9 +10,9 @@ struct BreakScreen: View {
 
     /// The design was drawn on 1120 × 469 (wide) and 540 × 960 (upright) points.
     private var drawn: CGFloat { min(size.width / 540, size.height / 469) }
-    /// The words grow with the screen. The buttons grow less: you see them from the desk.
-    private var words: CGFloat { max(0.8, drawn * 0.95) }
-    private var foot: CGFloat { max(1, drawn * 0.74) }
+    /// Everything grows with the screen. On a small one the buttons stay large enough to hold.
+    private var words: CGFloat { max(0.8, drawn) }
+    private var foot: CGFloat { max(1, drawn * 0.94) }
     private var complete: Bool { model.seconds <= 0 }
 
     private var title: String {
@@ -93,10 +93,10 @@ struct BreakScreen: View {
         if (model.pendingPosture != nil && !complete) || thing != nil {
             VStack(spacing: 10 * foot) {
                 if let pending = model.pendingPosture, !complete {
-                    NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: foot * 1.15, onToggle: actions.toggleSkip)
+                    NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: foot * 0.9, onToggle: actions.toggleSkip)
                 }
                 if let thing {
-                    Text("Then: " + thing).font(.system(size: 16 * foot, weight: .medium)).opacity(0.78)
+                    Text("Then: " + thing).font(.system(size: 13 * foot, weight: .medium)).opacity(0.78)
                         .lineLimit(1).truncationMode(.tail)
                 }
             }

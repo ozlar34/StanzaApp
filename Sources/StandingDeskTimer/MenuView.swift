@@ -196,6 +196,8 @@ struct MenuView: View {
     }
 
     private var clockCaption: String {
+        // The line under the clock already says which posture comes next.
+        if !paused && away && engine.isOvertime && engine.pendingPosture != nil { return "Break complete" }
         if paused || engine.isOvertime { return engine.caption }
         if away { return TimerEngine.until(engine.isLongBreak ? "Long break" : "Break", engine.deadline) }
         if let rhythmLabel = engine.rhythmCaption {

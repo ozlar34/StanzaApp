@@ -32,7 +32,7 @@ struct SettingsView: View {
     @ObservedObject var preferences: Preferences
     @State var page: SettingsPage = .general
     @Environment(\.colorScheme) private var scheme
-    static let size = NSSize(width: 680, height: 500)
+    static let size = NSSize(width: 680, height: 600)
     private var theme: Theme { .of(scheme) }
 
     var body: some View {
@@ -315,6 +315,7 @@ private struct Segments<Choice: Hashable>: View {
             ForEach(choices, id: \.self) { choice in
                 Button { action(choice) } label: {
                     Text(name(choice)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
                         .opacity(choice == selected ? 1 : 0.7)
                         .padding(.horizontal, 12).frame(minWidth: 38, minHeight: 26)
                         .background(Capsule().fill(ink.opacity(choice == selected ? 0.16 : 0)))

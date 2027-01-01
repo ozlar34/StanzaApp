@@ -253,8 +253,8 @@ final class BreakAlertController {
         // Shows over full-screen apps and on every Space.
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.alphaValue = 0
+        model.pointed = false // The last card may have closed under the pointer.
         let host = FirstClickHostingView(rootView: CardView(model: model, hold: hold, actions: actions).padding(Glass.shadowRoom))
-        host.onPointer = { [weak model] in model?.pointed = $0 }
         panel.contentView = host
         return panel
     }
@@ -377,28 +377,5 @@ final class BreakPanel: NSPanel {
 /// These windows need not be key, so their buttons must react to the first click
 /// instead of spending it on focusing the window.
 final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
-    var onPointer: ((Bool) -> Void)?
-    private var tracking: NSTrackingArea?
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        guard onPointer != nil else { return }
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds.insetBy(dx: Glass.shadowRoom, dy: Glass.shadowRoom),
-                                  options: [.activeAlways, .mouseEnteredAndExited], owner: self)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        if event.trackingArea === tracking { onPointer?(true) }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        if event.trackingArea === tracking { onPointer?(false) }
-    }
 }

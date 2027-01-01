@@ -52,8 +52,30 @@ enum Screen {
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
     }
 
+    /// The pointer comes into the window, as macOS reports it to the tracking area of the view.
+    @MainActor static func enter(_ window: NSWindow) throws {
+        let view = try XCTUnwrap(window.contentView)
+        let event = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: NSPoint(x: window.frame.width / 2, y: window.frame.height / 2), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, trackingNumber: 0, userData: nil))
+        // An event made by hand has no tracking area, and SwiftUI then ignores it.
+        let real = try XCTUnwrap(class_getInstanceMethod(NSEvent.self, #selector(getter: NSEvent.trackingArea)))
+        let ours = try XCTUnwrap(class_getInstanceMethod(NSEvent.self, #selector(getter: NSEvent.areaForTests)))
+        NSEvent.area = view.trackingAreas.first { $0.owner === view }
+        method_exchangeImplementations(real, ours)
+        view.mouseEntered(with: event)
+        method_exchangeImplementations(real, ours)
+        NSEvent.area = nil
+    }
+
     @MainActor static func click(_ point: NSPoint, in window: NSWindow) throws {
         try mouse(.leftMouseDown, point, in: window)
         try mouse(.leftMouseUp, point, in: window)
     }
+}
+
+private extension NSEvent {
+    static var area: NSTrackingArea?
+    @objc var areaForTests: NSTrackingArea? { Self.area }
 }

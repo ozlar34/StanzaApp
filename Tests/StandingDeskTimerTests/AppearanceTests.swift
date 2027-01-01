@@ -57,7 +57,6 @@ final class AppearanceTests: XCTestCase {
         for compact in [false, true] {
             let model = CardModel()
             model.compact = compact
-            model.pointed = true
             model.thing.choose("Draft", at: now)
             var log: [String] = []
             func logged(_ entry: String) -> () -> Bool { { defer { log = [] }; return log == [entry] } }
@@ -70,6 +69,11 @@ final class AppearanceTests: XCTestCase {
             XCTAssertEqual(panel.frame.width, (compact ? CardView.cornerWidth : CardView.width) + 2 * Glass.shadowRoom)
             try await click("Start break", in: panel, logged("start"))
             for minutes in [5, 10, 15] { try await click("Snooze for \(minutes) minutes", in: panel, logged("snooze \(minutes)")) }
+            // The × is only there while the pointer is on the card.
+            XCTAssertFalse(model.pointed)
+            try Screen.enter(panel)
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertTrue(model.pointed)
             try await click("Close reminder", in: panel, logged("close"))
             try Screen.click(try XCTUnwrap(Screen.element("Mark as done", in: panel)).center, in: panel)
             try await Task.sleep(nanoseconds: 800_000_000)
