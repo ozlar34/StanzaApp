@@ -15,7 +15,6 @@ staging=$(mktemp -d "$destination/.stanza.XXXXXX")
 app="$staging/Stanza.app"
 installed="$destination/Stanza.app"
 resources="$app/Contents/Resources"
-iconset="$staging/AppIcon.iconset"
 
 cleanup() {
     # Never discard the previous installation if moving the new one failed.
@@ -29,17 +28,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$app/Contents/MacOS" "$resources" "$iconset"
+mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$products/StandingDeskTimer" "$app/Contents/MacOS/"
 cp Scripts/Info.plist "$app/Contents/"
 
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" Sources/StandingDeskTimer/icon.png \
-        --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    sips -z "$((size * 2))" "$((size * 2))" Sources/StandingDeskTimer/icon.png \
-        --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$iconset" -o "$resources/AppIcon.icns"
+cp Scripts/AppIcon.icns "$resources/AppIcon.icns"
 codesign --deep --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 

@@ -22,20 +22,28 @@ const GLYPH = {
   off: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>', // power
 };
 
-// Matches Stanza's kitchen-timer palette: red at the desk, blue on a break, grey paused.
-const COLOR = { sitting: "#EE4F35", standing: "#EE4F35", away: "#5B8DEF", paused: "#9AA0AA", off: "#5C616B" };
-const BG = "#0B0C10";
-const BG_DUE = "#C7331C";
-const RING_R = 64;
-const RING_W = 8;
+// The colours of the app: warm at the desk, cool on the night sky of the break
+// screen, grey when paused, and the full warm badge when it is time to move.
+const WARM = ["#FF8F54", "#ED3D2B"];
+const COOL = ["#9EE6FF", "#5C9EFF"];
+const GREY = ["#A9ADB8", "#7F8490"];
+const LOOK = {
+  sitting: { ring: WARM, ground: ["#2A1B22", "#131218"] },
+  standing: { ring: WARM, ground: ["#2A1B22", "#131218"] },
+  away: { ring: COOL, ground: ["#2A2390", "#0B1038"] },
+  paused: { ring: GREY, ground: ["#26272E", "#131318"] },
+  off: { ring: GREY, ground: ["#26272E", "#131318"] },
+};
+const RING_R = 61;
+const RING_W = 7;
 const CIRC = 2 * Math.PI * RING_R;
-const FONT = "'SF Pro Rounded', 'SF Pro Display', -apple-system, 'Helvetica Neue', Arial, sans-serif";
+const FONT = "'SF Pro Display', -apple-system, 'Helvetica Neue', Arial, sans-serif";
 
 /** One glyph, `size` px wide, centered on (cx, cy). */
-function glyph(name, cx, cy, size, color) {
+function glyph(name, cx, cy, size, color, opacity = 1) {
   const s = size / 24;
   return `<g transform="translate(${cx - size / 2} ${cy - size / 2}) scale(${s})" fill="none" ` +
-    `stroke="${color}" color="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">` +
+    `stroke="${color}" color="${color}" stroke-opacity="${opacity}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">` +
     `${GLYPH[name]}</g>`;
 }
 
@@ -44,7 +52,24 @@ function mmss(sec) {
   const t = Math.abs(sec);
   if (t >= 3600) return Math.floor(t/3600) + ":" +
     String(Math.floor(t/60)%60).padStart(2, "0") + ":" + String(t%60).padStart(2, "0");
-  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/** The marks and the hand of the app icon. The digits below need the lower half. */
+function badge() {
+  const at = (mark, r) => {
+    const angle = mark / 12 * 2 * Math.PI;
+    return `${(72 + r * Math.sin(angle)).toFixed(1)} ${(72 - r * Math.cos(angle)).toFixed(1)}`;
+  };
+  let marks = "";
+  for (let mark = 1; mark < 12; mark++) marks += `M${at(mark, 60)}L${at(mark, 51)}`;
+  return `<path d="${marks}" stroke="#FFFFFF" stroke-opacity="0.66" stroke-width="5" stroke-linecap="round"/>` +
+    `<path d="M72 13V47" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>`;
+}
+
+function text(words, y, size, opacity = 1) {
+  return `<text x="72" y="${y}" text-anchor="middle" font-family="${FONT}" font-size="${size}" ` +
+    `font-weight="700" fill="#FFFFFF" fill-opacity="${opacity}">${words}</text>`;
 }
 
 /**
@@ -52,58 +77,54 @@ function mmss(sec) {
  * @param {"sitting"|"standing"|"away"|"paused"|"off"} k.mode
  * @param {number} [k.secondsLeft]  omitted = no digits (static images)
  * @param {number} [k.total]  phase length; ring shows secondsLeft / total
+ * @param {number} [k.held]  0 to 1: how far "Hold to skip" is
  */
-function keySvg({ mode, phase, meeting, secondsLeft, total }) {
+function keySvg({ mode, phase, meeting, secondsLeft, total, held }) {
   const hasTime = typeof secondsLeft === "number";
   const overtime = hasTime && secondsLeft <= 0;
   const due = (mode === "sitting" || mode === "standing") && overtime;
   const breakDone = mode === "away" && overtime;
-  const bg = due ? BG_DUE : BG;
-  const tint = due ? "#FFFFFF" : COLOR[mode];
-
-  const glowOpacity = due || mode === "off" ? 0 : 0.24;
+  const holding = typeof held === "number";
+  const ring = holding ? WARM : LOOK[mode].ring;
+  const ground = due ? WARM : LOOK[mode].ground;
+  const stops = ([from, to]) => `<stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/>`;
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">`,
-    `<defs><radialGradient id="g" cx="50%" cy="40%" r="62%">` +
-      `<stop offset="0" stop-color="${tint}" stop-opacity="${glowOpacity.toFixed(3)}"/>` +
-      `<stop offset="1" stop-color="${tint}" stop-opacity="0"/></radialGradient></defs>`,
-    `<rect width="144" height="144" fill="${bg}"/>`,
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">${stops(ground)}</linearGradient>` +
+      `<linearGradient id="r" gradientUnits="userSpaceOnUse" x1="20" y1="10" x2="124" y2="134">${stops(ring)}</linearGradient></defs>`,
     `<rect width="144" height="144" fill="url(#g)"/>`,
   ];
 
-  if (mode !== "off") {
-    const trackOpacity = due ? "0.22" : "0.09";
-    parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="#FFFFFF" stroke-opacity="${trackOpacity}" stroke-width="${RING_W}"/>`);
+  if (due) {
+    parts.push(badge());
+  } else if (mode !== "off") {
+    parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="#FFFFFF" stroke-opacity="0.13" stroke-width="${RING_W}"/>`);
     // Full ring when there is no time (static image) or in overtime; else the share left.
-    const frac = !hasTime || overtime ? 1 : Math.min(1, Math.max(0, secondsLeft / total));
-    const ringOpacity = mode === "paused" ? 0.65 : 1;
+    const frac = holding ? Math.min(1, Math.max(0, held)) : !hasTime || overtime ? 1 : Math.min(1, Math.max(0, secondsLeft / total));
+    const width = holding ? RING_W + 3 : RING_W;
+    const opacity = mode === "paused" ? 0.7 : 1;
     if (frac >= 1) {
-      parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="${tint}" stroke-opacity="${ringOpacity.toFixed(3)}" stroke-width="${RING_W}"/>`);
+      parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="url(#r)" stroke-opacity="${opacity}" stroke-width="${width}"/>`);
     } else if (frac > 0.004) {
-      parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="${tint}" stroke-opacity="${ringOpacity}" ` +
-        `stroke-width="${RING_W}" stroke-linecap="round" stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" ` +
+      parts.push(`<circle cx="72" cy="72" r="${RING_R}" fill="none" stroke="url(#r)" stroke-opacity="${opacity}" ` +
+        `stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" ` +
         `transform="rotate(-90 72 72)"/>`);
     }
   }
 
   if (!hasTime) {
-    parts.push(glyph(mode, 72, 72, 48, tint)); // static image: glyph alone, centered
+    parts.push(glyph(mode, 72, 72, 48, GREY[0])); // static image: glyph alone, centered
+  } else if (holding) {
+    parts.push(text("Keep", 68, 24), text("holding…", 92, 20));
   } else {
-    if (breakDone) {
-      parts.push(glyph("check", 72, 50, 32, tint));
-    } else if (mode === "paused" && meeting) {
-      parts.push(glyph("call", 72, 49, 30, tint));
-    } else if (mode === "paused" && phase) {
-      parts.push(glyph("paused", 54, 49, 26, tint), glyph(phase, 89, 49, 26, tint));
-    } else {
-      parts.push(glyph(mode, 72, 49, 30, tint));
-    }
-    const text = (secondsLeft < 0 ? "+" : "") + mmss(secondsLeft);
+    if (breakDone) parts.push(glyph("check", 72, 50, 34, COOL[0]));
+    else if (mode === "paused" && meeting) parts.push(glyph("call", 72, 48, 30, GREY[0]));
+    else if (mode === "paused" && phase) parts.push(glyph("paused", 55, 48, 24, GREY[0]), glyph(phase, 89, 48, 26, GREY[0]));
+    else if (!due) parts.push(glyph(mode, 72, 47, 28, mode === "away" ? COOL[0] : WARM[0]));
+    const digits = (secondsLeft < 0 ? "+" : "") + mmss(secondsLeft);
     // Fit the digits inside the ring: ~0.56 em per character.
-    const size = Math.min(34, Math.floor(100 / (0.56 * text.length)));
-    const inkOpacity = mode === "paused" ? 0.65 : 1;
-    parts.push(`<text x="72" y="103" text-anchor="middle" font-family="${FONT}" font-size="${size}" ` +
-      `font-weight="700" fill="#FFFFFF" fill-opacity="${inkOpacity}">${text}</text>`);
+    const size = Math.min(34, Math.floor((due ? 84 : 100) / (0.56 * digits.length)));
+    parts.push(text(digits, due ? 92 : 102, size, mode === "paused" ? 0.7 : 1));
   }
   parts.push("</svg>");
   return parts.join("");

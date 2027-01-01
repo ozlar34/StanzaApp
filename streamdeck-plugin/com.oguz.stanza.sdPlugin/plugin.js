@@ -5,10 +5,11 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 
 const { keyState, nextLook } = require("./key-state.js");
 const { keySvg } = require("./key-art.js");
+const { pressAction, holdKey } = require("./key-press.js");
 
 const STATE_FILE = path.join(os.homedir(), "Library/Application Support/StandingDeskTimer/state.json");
 const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
@@ -16,6 +17,7 @@ const STANZA_BUNDLE_ID = "com.oguzooral.StandingDeskTimer";
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const ws = new WebSocket(`ws://127.0.0.1:${arg("-port")}`);
 const visible = new Map(); // key context -> last { mode, look } sent
+const holds = new Map(); // key context -> function that ends the hold
 let timer = null; // runs only while a key is on screen
 
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
@@ -39,6 +41,7 @@ function refresh() {
   const look = JSON.stringify(view);
   let image;
   for (const [context, last] of visible) {
+    if (holds.has(context)) continue; // the hold draws this key
     if (last.mode !== view.mode) log(`key -> ${view.mode}`);
     if (last.look !== look) {
       image ??= `data:image/svg+xml;base64,${Buffer.from(keySvg(view)).toString("base64")}`;
@@ -48,18 +51,44 @@ function refresh() {
   }
 }
 
+// Distributed notifications that Stanza observes, independent of the panel shortcut.
+const POST = 'ObjC.import("Foundation"); ObjC.import("unistd"); const post = (name) => ' +
+  '$.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("com.oguz.stanza." + name, $(), $(), true); ';
+
 function onKeyDown(context) {
   const done = (err) => {
     if (err) { log(`key action failed: ${err.message}`); send({ event: "showAlert", context }); }
     setTimeout(refresh, 400); // Stanza saves on mode change; show it right away
   };
-  if (readStanzaState().view.mode === "off") {
-    execFile("open", ["-b", STANZA_BUNDLE_ID], done); // not running: launch it
-  } else {
-    // Distributed notification that Stanza observes; contextual action independent of panel shortcut.
-    const jxa = 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter' +
-      '.postNotificationNameObjectUserInfoDeliverImmediately("com.oguz.stanza.toggle", $(), $(), true); ""';
-    execFile("osascript", ["-l", "JavaScript", "-e", jxa], done);
+  const { view } = readStanzaState();
+  const action = pressAction(view);
+  if (action === "open") execFile("open", ["-b", STANZA_BUNDLE_ID], done); // not running: launch it
+  else if (action === "toggle") execFile("osascript", ["-l", "JavaScript", "-e", POST + 'post("toggle"); ""'], done);
+  else {
+    holds.get(context)?.();
+    holds.set(context, holdKey({
+      // Repeats while the key is down. It also stops by itself when this plugin
+      // is gone, and Stanza takes silence for letting go.
+      start() {
+        const child = spawn("osascript", ["-l", "JavaScript", "-e", POST +
+          'const parent = $.getppid(); for (let i = 0; i < 25 && $.getppid() === parent; i++) { post("hold"); delay(0.2); } ""'],
+          { stdio: "ignore" });
+        child.on("error", done);
+        return () => {
+          child.kill();
+          execFile("osascript", ["-l", "JavaScript", "-e", POST + 'post("release"); ""'], () => {});
+        };
+      },
+      draw(part) {
+        if (part === null) {
+          holds.delete(context);
+          if (visible.has(context)) visible.set(context, {});
+          return refresh();
+        }
+        const image = `data:image/svg+xml;base64,${Buffer.from(keySvg({ ...view, held: part })).toString("base64")}`;
+        send({ event: "setImage", context, payload: { image } });
+      },
+    }));
   }
 }
 
@@ -80,8 +109,10 @@ ws.onmessage = ({ data }) => {
   }
   else if (event === "willDisappear") {
     visible.delete(context);
+    holds.get(context)?.(); // a key that leaves the screen can no longer be let go
     refresh();
   }
   else if (event === "keyDown") onKeyDown(context);
+  else if (event === "keyUp") holds.get(context)?.();
 };
 ws.onclose = () => process.exit(0); // Stream Deck restarts plugins as needed

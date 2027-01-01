@@ -1,9 +1,9 @@
 {
   "UUID": "com.oguz.stanza",
   "Name": "Stanza",
-  "Version": "1.0.0.0",
+  "Version": "1.1.0.0",
   "Author": "Oguz Oral",
-  "Description": "Shows Stanza's live timer on a key; press to pause, take a due break, or come back.",
+  "Description": "Shows Stanza's live timer on a key; press to pause or take a due break, hold to skip a break.",
   "Icon": "imgs/plugin",
   "Category": "Stanza",
   "CategoryIcon": "imgs/plugin",
@@ -25,7 +25,7 @@
     {
       "UUID": "com.oguz.stanza.status",
       "Name": "Movement Timer",
-      "Tooltip": "Sitting, standing or away, with a time-left ring. Press to pause or resume; when a break is due, press to take it; when away, press when you are back.",
+      "Tooltip": "Sitting, standing or away, with a time-left ring. Press to pause or resume; when a break is due, press to take it; on a break, hold for 3 seconds to skip it.",
       "Icon": "imgs/action",
       "SupportedInMultiActions": false,
       "States": [

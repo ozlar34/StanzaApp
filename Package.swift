@@ -10,7 +10,7 @@ let package = Package(
         .executableTarget(
             name: "StandingDeskTimer",
             path: "Sources/StandingDeskTimer",
-            exclude: ["icon.png"] // Used only by the app bundler.
+            exclude: ["icon.png"] // The app icon as a picture. Scripts/make-icon.swift draws it.
         ),
         .testTarget(name: "StandingDeskTimerTests", dependencies: ["StandingDeskTimer"])
     ]
