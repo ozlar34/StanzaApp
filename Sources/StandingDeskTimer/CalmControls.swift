@@ -44,6 +44,8 @@ struct RingClock: View {
                     }
                 }
                 .frame(width: size * 0.78)
+                // The line under the time has more empty room below it than the digits have above.
+                .offset(y: words.isEmpty ? -size * 0.005 : -size * 0.024)
             }
         }
         .frame(width: size - width, height: size - width)
@@ -108,6 +110,7 @@ struct CalmButton: ButtonStyle {
             .font(.system(size: kind == .plain ? 13 : 14, weight: kind == .main ? .semibold : .medium))
             .lineLimit(1)
             .foregroundStyle(words)
+            .padding(.bottom, 1)
             .padding(.horizontal, wide ? 4 : kind == .plain ? 10 : 16)
             .frame(maxWidth: wide ? .infinity : nil)
             .frame(height: kind == .plain ? 26 : height)
@@ -178,7 +181,7 @@ struct BreakLength: View {
         HStack(spacing: 2 * scale) {
             if labelled {
                 Text("Length").font(.system(size: 12.5 * scale, weight: .medium)).foregroundStyle(ink.opacity(strong ? 1 : 0.62))
-                    .fixedSize().padding(.horizontal, 7 * scale).accessibilityHidden(true)
+                    .fixedSize().padding(.bottom, scale).padding(.trailing, 8 * scale).accessibilityHidden(true)
             }
             ForEach(model.breakLengths, id: \.self) { value in
                 let chosen = value * 60 == model.total
@@ -188,6 +191,7 @@ struct BreakLength: View {
                     Text("\(value)′").monospacedDigit()
                         .font(.system(size: 14 * scale, weight: chosen ? .semibold : .medium))
                         .foregroundStyle(ink.opacity(chosen || strong && allowed ? 1 : allowed ? 0.6 : strong ? 0.45 : 0.22))
+                        .padding(.bottom, scale)
                         .frame(width: 42 * scale, height: 34 * scale)
                         .background(shape.fill(ink.opacity(chosen ? 0.16 : 0)))
                         .overlay(shape.strokeBorder(ink.opacity(chosen && strong ? 1 : 0)))
@@ -214,8 +218,6 @@ struct HoldButton: View {
     var height: CGFloat = 38
     /// A pill without it.
     var corner: CGFloat?
-    /// The key that does the same, shown small after the words.
-    var hint: String?
     @State private var fill: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -243,11 +245,9 @@ struct HoldButton: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: (corner ?? height / 2) * scale, style: .continuous)
-        HStack(spacing: 7 * scale) {
-            Text(words).font(.system(size: 14 * scale, weight: .semibold))
-            if let hint { KeyHint(key: hint, scale: scale).opacity(held ? 0 : 1) }
-        }
+        Text(words).font(.system(size: 14 * scale, weight: .semibold))
             .lineLimit(1)
+            .padding(.bottom, scale) // Capitals and digits sit low in their line.
             .foregroundStyle(fill > 0 ? .white : ink)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .frame(width: width.map { $0 * scale }, height: height * scale)
@@ -274,7 +274,7 @@ struct HoldButton: View {
     }
 }
 
-/// "Esc" or "⌘Z" beside the words of a button on the break screen.
+/// "Esc" or "⌘Z" beside a button on the break screen.
 struct KeyHint: View {
     let key: String
     var scale: CGFloat = 1

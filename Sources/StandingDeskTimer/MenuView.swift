@@ -34,7 +34,7 @@ struct MenuView: View {
                 ReminderSetup(preferences: preferences, cardVisible: cardVisible)
             case .timer:
                 timer.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .topTrailing) { options.padding(.top, -10).padding(.trailing, -10) }
+                    .overlay(alignment: .topTrailing) { options.padding(.top, -7).padding(.trailing, -10) }
             }
         }
         .padding(18)

@@ -1,0 +1,69 @@
+import XCTest
+import SwiftUI
+@testable import StandingDeskTimer
+
+/// Words sit in the middle of what holds them: measured on the drawn letters, not on their frames.
+final class CenteringTests: XCTestCase {
+    /// How far the middle of the bright pixels is from the middle of the view, in points.
+    @MainActor private func shift<V: View>(_ view: V, bright: Int = 300) throws -> CGSize {
+        let host = NSHostingView(rootView: view.background(Color.black).environment(\.colorScheme, .dark))
+        host.frame.size = host.fittingSize
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        defer { window.contentView = nil }
+        let wide = Int(host.bounds.width) * 2, high = Int(host.bounds.height) * 2
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let data = try XCTUnwrap(rep.bitmapData)
+        var (left, right, top, bottom) = (wide, 0, high, 0)
+        for y in 0..<high {
+            for x in 0..<wide {
+                let pixel = data + y * rep.bytesPerRow + x * 4
+                guard Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2]) > bright else { continue }
+                (left, right, top, bottom) = (min(left, x), max(right, x + 1), min(top, y), max(bottom, y + 1))
+            }
+        }
+        XCTAssertLessThan(left, right, "Nothing was drawn")
+        return CGSize(width: Double(left + right - wide) / 4, height: Double(top + bottom - high) / 4)
+    }
+
+    @MainActor func testWordsAreInTheMiddle() throws {
+        _ = NSApplication.shared
+        let hold = BreakHold(allowed: { _ in true }, done: { _ in })
+        for scale in [1, 1.4] as [CGFloat] {
+            for action in [BreakHold.Action.skip, .snooze(5), .snooze(15)] {
+                let found = try shift(HoldButton(hold: hold, ink: .white, action: action, scale: scale, width: 132, height: 34, corner: 11), bright: 475)
+                XCTAssertLessThanOrEqual(abs(found.width), 1, "\(action) \(scale)")
+                XCTAssertLessThanOrEqual(abs(found.height), 1.5, "\(action) \(scale)")
+            }
+        }
+        for size in [183, 146] as [CGFloat] {
+            for words in ["until your break", ""] {
+                let ring = RingClock(seconds: 1122, total: 3000, onBreak: false, theme: .of(.dark), size: size, words: words)
+                let found = try shift(ring.mask(Circle().padding(14)))
+                XCTAssertLessThanOrEqual(abs(found.width), 1.5, "\(size) \(words)")
+                XCTAssertLessThanOrEqual(abs(found.height), 1, "\(size) \(words)")
+            }
+        }
+    }
+
+    /// The time on the break screen, which is 280 pt high on a large screen, also with a first "1".
+    @MainActor func testTheLargeTimeIsInTheMiddle() throws {
+        _ = NSApplication.shared
+        let size = CGSize(width: 2560, height: 1440)
+        let model = CardModel()
+        model.kind = .onBreak
+        for seconds in [288, 1788, 700, 100] {
+            model.seconds = seconds
+            model.total = 1800
+            let screen = BreakScreen(model: model, hold: BreakHold(allowed: { _ in true }, done: { _ in }), size: size, actions: CardActions())
+            // Only the band with the digits: over the line and under the time of day.
+            let band = screen.mask(Rectangle().frame(width: 900, height: 200).position(x: size.width / 2, y: 500))
+            XCTAssertLessThanOrEqual(abs(try shift(band, bright: 600).width), 8, "\(seconds)")
+        }
+    }
+}

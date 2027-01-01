@@ -7,14 +7,21 @@ struct BreakScreen: View {
     @ObservedObject var hold: BreakHold
     let size: CGSize
     let actions: CardActions
+    /// The parts come in one after the other. Without it they are there at once.
+    var entrance = false
+    @State private var waiting = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var upright: Bool { size.height > size.width }
     /// One part in a hundred of the height, less when the screen is narrow. Everything is a multiple of it.
-    private var unit: CGFloat { upright ? min(size.height * 0.0084, size.width * 0.0152) : min(size.height * 0.01, size.width * 0.0052) }
-    /// The buttons are drawn for 5 pt units. They never get smaller than on a card.
-    private var foot: CGFloat { max(1, unit / 5) }
+    /// It stops growing on a very large screen: you sit as close to that one as to a small one.
+    private var unit: CGFloat {
+        min(11.5, upright ? min(size.height * 0.0084, size.width * 0.0152) : min(size.height * 0.01, size.width * 0.0052))
+    }
+    /// The buttons are drawn for 5 pt units. They never get smaller than on a card, and never much larger.
+    private var foot: CGFloat { min(1.4, max(1, unit / 5)) }
+    private var arrived: Bool { !entrance || !waiting }
     private var complete: Bool { model.complete }
     private var accent: Color { Dusk(tone: model.tone).accent }
     private var strong: Bool { contrast == .increased }
@@ -24,19 +31,22 @@ struct BreakScreen: View {
 
     var body: some View {
         ZStack {
-            Dusk(tone: model.tone).animation(.easeInOut(duration: fade), value: model.tone)
+            Dusk(tone: model.tone, entrance: entrance).animation(.easeInOut(duration: fade), value: model.tone)
             VStack(spacing: 0) {
-                clock.padding(.top, 5.2 * unit)
+                clock.padding(.top, 5.2 * unit).arrives(arrived, after: 0.2, rise: 0)
                 Spacer(minLength: unit)
                 Group { if complete { over } else { running } }
                     .frame(maxWidth: size.width * 0.86)
                 Spacer(minLength: unit)
-                dock.padding(.bottom, 5.4 * unit)
+                // Without buttons the same room stays free at the foot, so the words are in the middle.
+                if complete { clock.padding(.bottom, 5.2 * unit).hidden() }
+                else { dock.padding(.bottom, 5.4 * unit).arrives(arrived, after: 0.85, rise: 3 * unit) }
             }
         }
         .frame(width: size.width, height: size.height)
         .foregroundStyle(Color(hex: 0xF4F6FA))
         .environment(\.colorScheme, .dark)
+        .onAppear { waiting = false }
     }
 
     private var clock: some View {
@@ -55,27 +65,37 @@ struct BreakScreen: View {
                     TomatoMark(size: 3.2 * unit)
                     Text("Long break").font(.system(size: 2.9 * unit, weight: .semibold)).foregroundStyle(Color(hex: 0xFFC6AB))
                 }
-                .padding(.leading, 2 * unit).padding(.trailing, 2.8 * unit).padding(.vertical, 1.1 * unit)
+                .padding(.leading, 2 * unit).padding(.trailing, 2.5 * unit).padding(.vertical, 1.1 * unit)
                 .background(Capsule().fill(accent.opacity(0.13))).overlay(Capsule().strokeBorder(accent.opacity(0.28)))
                 .padding(.bottom, 2.4 * unit)
+                .arrives(arrived, after: 0.25, rise: 2 * unit)
             }
-            Text(TimerEngine.short(model.seconds))
+            Text(time)
                 .font(.system(size: (upright ? 26.5 : 24.5) * unit)).tracking(-unit).monospacedDigit()
                 .lineLimit(1).frame(height: 23 * unit)
+                .offset(x: timeShift)
                 .shadow(color: .black.opacity(0.35), radius: 2 * unit, y: unit)
                 .accessibilityLabel(TimerEngine.spokenTime(model.seconds))
+                .arrives(arrived, after: 0.25, rise: 3 * unit, from: 0.9)
             Meridian(part: Double(model.seconds) / Double(max(1, model.total)), minutes: model.total / 60, accent: accent, unit: unit)
                 .frame(width: min(size.width * (upright ? 0.78 : 0.74), 90 * unit))
+                .arrives(arrived, after: 0.45, rise: 0, from: 0, height: 1)
                 .padding(.top, 4.4 * unit).padding(.bottom, 6 * unit)
             words(model.cue.title, model.cue.line, title: 7, line: 3.6)
+                .arrives(arrived, after: 0.6, rise: 3 * unit)
             if let pending = model.pendingPosture {
-                NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: foot, accent: accent, onToggle: actions.toggleSkip)
-                    .padding(.leading, 2.4 * unit).padding(.trailing, 1.2 * unit).padding(.vertical, unit)
+                NextPosture(target: pending, skipped: model.skipNextSwitch, ink: .white, scale: max(1, unit / 6.5), accent: accent, onToggle: actions.toggleSkip)
+                    .padding(.leading, 2 * unit).padding(.trailing, unit).padding(.vertical, unit)
                     .background(Capsule().fill(.white.opacity(0.06))).overlay(Capsule().strokeBorder(edge))
                     .padding(.top, 4.8 * unit)
+                    .arrives(arrived, after: 0.7, rise: 3 * unit)
             }
         }
     }
+
+    private var time: String { TimerEngine.short(model.seconds) }
+    /// The tight spacing, and the empty left side of a first "1", would push the time to the right.
+    private var timeShift: CGFloat { -unit / 2 - (time.hasPrefix("1") ? 1.3 * unit : 0) }
 
     /// No time and no buttons: the next input starts desk time.
     private var over: some View {
@@ -125,9 +145,9 @@ struct BreakScreen: View {
             // One dock on a wide screen. A narrow one has no room for all of it in a row.
             ViewThatFits(in: .horizontal) {
                 island { skip(hint: true); if middleShown { divider; middle }; divider; length(labelled: true) }
-                VStack(spacing: 2 * unit) {
+                VStack(spacing: 10 * foot) {
                     island { skip(hint: !upright); divider; length(labelled: !upright) }
-                    if middleShown { island { middle } }
+                    if middleShown { island { middle.padding(.leading, model.canUndoBreak ? 0 : 8 * foot) } }
                 }
             }
             .frame(maxWidth: size.width * 0.94)
@@ -135,20 +155,22 @@ struct BreakScreen: View {
     }
 
     private func island<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 3.6 * unit, style: .continuous)
-        return HStack(spacing: 2 * unit, content: content)
-            .padding(1.25 * unit)
+        let shape = RoundedRectangle(cornerRadius: 17 * foot, style: .continuous)
+        return HStack(spacing: 10 * foot, content: content)
+            .padding(6 * foot)
             .background(shape.fill(Color(hex: 0x0E121A).opacity(0.55)))
             .overlay(shape.strokeBorder(edge).allowsHitTesting(false))
-            .shadow(color: .black.opacity(0.28), radius: 2.5 * unit, y: unit)
+            .shadow(color: .black.opacity(0.28), radius: 12 * foot, y: 5 * foot)
             .fixedSize()
     }
 
-    private var divider: some View { Rectangle().fill(edge).frame(width: 1, height: 5 * unit) }
+    private var divider: some View { Rectangle().fill(edge).frame(width: 1, height: 22 * foot) }
 
     private func skip(hint: Bool) -> some View {
-        // An upright screen has less room beside the lengths.
-        HoldButton(hold: hold, ink: .white, scale: foot, width: upright ? 132 : 164, corner: 12.5, hint: hint ? "Esc" : nil)
+        HStack(spacing: 8 * foot) {
+            HoldButton(hold: hold, ink: .white, scale: foot, width: 132, height: 34, corner: 11)
+            if hint { KeyHint(key: "Esc", scale: foot) }
+        }
     }
 
     private func length(labelled: Bool) -> some View {
@@ -160,22 +182,21 @@ struct BreakScreen: View {
     /// An early break can be undone for a moment. A break that came by itself can be moved.
     @ViewBuilder private var middle: some View {
         if model.canUndoBreak {
-            let shape = RoundedRectangle(cornerRadius: 12.5 * foot, style: .continuous)
-            Button(action: actions.undo) {
-                HStack(spacing: 7 * foot) {
-                    Text("Undo break").font(.system(size: 14 * foot, weight: .semibold))
-                    KeyHint(key: "⌘Z", scale: foot)
+            let shape = RoundedRectangle(cornerRadius: 11 * foot, style: .continuous)
+            HStack(spacing: 8 * foot) {
+                Button(action: actions.undo) {
+                    Text("Undo break").font(.system(size: 14 * foot, weight: .semibold)).padding(.bottom, foot)
+                        .padding(.horizontal, 15 * foot).frame(height: 34 * foot)
+                        .background(shape.fill(.white.opacity(0.08))).overlay(shape.strokeBorder(edge))
+                        .contentShape(shape)
                 }
-                .padding(.horizontal, 15 * foot).frame(height: 38 * foot)
-                .background(shape.fill(.white.opacity(0.08))).overlay(shape.strokeBorder(edge))
-                .contentShape(shape)
+                .buttonStyle(.plain)
+                .help("Go back to the countdown from before (⌘Z)")
+                KeyHint(key: "⌘Z", scale: foot)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Undo break")
-            .help("Go back to the countdown from before (⌘Z)")
         } else {
-            HStack(spacing: 7 * foot) {
-                SnoozeLabel(hold: hold, color: .white.opacity(strong ? 1 : 0.62), size: 12.5 * foot, holding: Color(hex: 0xFFA082)).padding(.leading, 8 * foot)
+            HStack(spacing: 10 * foot) {
+                SnoozeLabel(hold: hold, color: .white.opacity(strong ? 1 : 0.62), size: 12.5 * foot, holding: Color(hex: 0xFFA082)).padding(.bottom, foot)
                 SnoozePills(hold: hold, minutes: model.snoozes, ink: .white, corner: 10.5, scale: foot)
             }
         }
@@ -217,6 +238,16 @@ private struct Meridian: View {
     }
 }
 
+private extension View {
+    /// One calm step of the entrance: it fades in, rises and grows to its size. `from` is the first size, and its height if that differs.
+    func arrives(_ arrived: Bool, after delay: Double, rise: CGFloat, from scale: CGFloat = 1, height: CGFloat? = nil) -> some View {
+        opacity(arrived ? 1 : 0)
+            .scaleEffect(x: arrived ? 1 : scale, y: arrived ? 1 : height ?? scale)
+            .offset(y: arrived ? 0 : rise)
+            .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 1).delay(delay), value: arrived)
+    }
+}
+
 /// What the screens beside the break show. Nothing to read and nothing to press.
 enum OtherScreens: String, CaseIterable {
     case gradient, black, dim, same, free
@@ -236,6 +267,7 @@ struct QuietScreen: View {
     @ObservedObject var model: CardModel
     let look: OtherScreens
     let size: CGSize
+    var entrance = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -244,7 +276,7 @@ struct QuietScreen: View {
             case .black: Color.black
             case .dim: Color.black.opacity(0.72)
             // The same sky as the break.
-            default: Dusk(tone: model.tone).animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.6), value: model.tone)
+            default: Dusk(tone: model.tone, entrance: entrance).animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.6), value: model.tone)
             }
         }
         .frame(width: size.width, height: size.height)

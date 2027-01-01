@@ -96,9 +96,9 @@ Stanza is glass over your desktop, with its own colours only where they say some
 
 - **The large dial lives in the panel only.** The break screen is the time, a line with one mark for each minute, and one suggestion. Its buttons are in one dock at the foot.
 - **A card has two parts:** the words above, a tray with the buttons below, and a thin line between them that runs out with the time.
-- **The break screen** has its own dark sky, so a wallpaper can never turn it grey: cool for a break, warm for a long one, a little lighter when it is over. It stands still. The words grow with the screen.
+- **The break screen** has its own dark sky, so a wallpaper can never turn it grey: cool for a break, warm for a long one, a little lighter when it is over. Its light rises once when a break begins, then it stands still. The words grow with the screen, up to a size that still looks right on a very large one.
 - **When in doubt: fewer things, a bigger title, more air.**
-- **Nothing moves all the time** except the clock: short fades and the fill of a button you hold. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
+- **Nothing moves all the time** except the clock: short fades, the fill of a button you hold, and one entrance of about two seconds when a break covers the screen (the light, the time, the line, the words, the buttons). Reduce Motion, Reduce Transparency and Increase Contrast are respected.
 - **Glass needs macOS 26.** Older systems get a blur with a light edge. The cards are nearly solid, so their words are readable over any window.
 
 The colours and the glass live in `Theme.swift`, the ring and the buttons in `CalmControls.swift`, the cards in `Cards.swift`, the break in `BreakScreen.swift`, the hold in `BreakHold.swift` and every time you can choose in `TimerSettings.swift`. `swift Scripts/make-icon.swift Scripts/AppIcon.icns` draws the icon.

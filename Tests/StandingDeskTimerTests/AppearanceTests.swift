@@ -389,24 +389,25 @@ final class AppearanceTests: XCTestCase {
             model.total = name == "long" ? 900 : 300
             model.cue = BreakCue.all[name == "far" ? 1 : name == "long" ? 2 : 0]
             model.canSnooze = name == "walk"
+            model.canUndoBreak = name == "far"
             model.pendingPosture = name == "far" ? nil : .standing
-            for (shape, size) in [("wide", CGSize(width: 1720, height: 720)), ("tall", CGSize(width: 540, height: 960)), ("small", CGSize(width: 1024, height: 600))] {
+            for (shape, size) in [("wide", CGSize(width: 3440, height: 1440)), ("tall", CGSize(width: 1080, height: 1920)), ("small", CGSize(width: 1024, height: 600))] {
                 try render(BreakScreen(model: model, hold: BreakHold(allowed: { _ in true }, done: { _ in }), size: size, actions: CardActions()),
-                           "break-\(name)-\(shape)")
+                           "break-\(name)-\(shape)", scale: shape == "small" ? 2 : 1)
             }
         }
     }
 
-    @MainActor private func render<V: View>(_ view: V, _ name: String) throws {
+    @MainActor private func render<V: View>(_ view: V, _ name: String, scale: Int = 2) throws {
         let host = NSHostingView(rootView: view)
         host.frame.size = host.fittingSize
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         defer { window.contentView = nil }
-        // Always twice the size, also on a Mac without a Retina screen.
+        // Twice the size, also on a Mac without a Retina screen. The large break screens have their real one.
         let rep = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width) * 2, pixelsHigh: Int(host.bounds.height) * 2,
+            bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width) * scale, pixelsHigh: Int(host.bounds.height) * scale,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         rep.size = host.bounds.size

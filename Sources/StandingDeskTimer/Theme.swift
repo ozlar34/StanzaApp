@@ -121,11 +121,15 @@ private struct SystemGlass: ViewModifier {
 }
 
 /// The background of the break screen: a dark sky with a soft light low down. It has
-/// its own colours, so a wallpaper can never turn them grey, and it stands still.
+/// its own colours, so a wallpaper can never turn them grey. The light can rise once, then it stands still.
 struct Dusk: View {
     /// Cool for a break, warm for a long one, a little lighter when it is over.
     enum Tone { case rest, long, over }
     var tone = Tone.rest
+    /// The light comes up from below when the sky appears.
+    var entrance = false
+    @State private var waiting = true
+    private var risen: Bool { !entrance || !waiting }
 
     /// The line that shows the time left.
     var accent: Color { Color(hex: tone == .rest ? 0x76B8F6 : tone == .long ? 0xF08A5D : 0x9AD5F5) }
@@ -142,12 +146,15 @@ struct Dusk: View {
                         .frame(width: 2 * light.width * box.size.width, height: 2 * light.height * box.size.height)
                         .position(x: light.x * box.size.width, y: light.y * box.size.height)
                 }
+                .opacity(risen ? 1 : 0).offset(y: risen ? 0 : box.size.height * 0.3)
+                .animation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.8), value: risen)
                 // The horizon.
                 LinearGradient(colors: [.clear, .white.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(width: box.size.width * 0.76, height: 1).position(x: box.size.width / 2, y: box.size.height - 0.5)
             }
         }
         .clipped()
+        .onAppear { waiting = false }
         .accessibilityHidden(true)
     }
 

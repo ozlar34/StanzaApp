@@ -59,7 +59,7 @@ struct CardView: View {
             Spacer(minLength: 0)
             trailing()
         }
-        .padding(.horizontal, side).padding(.top, side).padding(.bottom, side - 1)
+        .padding(.horizontal, side).padding(.vertical, side)
     }
 
     /// The blue tile in the place of the badge: a figure, a tomato or a check.
@@ -84,7 +84,7 @@ struct CardView: View {
 
     private func tray<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8, content: content)
-            .padding(.horizontal, side).padding(.top, compact ? 10 : 11).padding(.bottom, side - 2)
+            .padding(.horizontal, side).padding(.vertical, side - 2)
             .frame(maxWidth: .infinity)
             .background(theme.tray)
     }
@@ -219,6 +219,7 @@ private struct TrayButton: ButtonStyle {
         configuration.label
             .font(.system(size: 13.5, weight: main ? .semibold : .medium)).lineLimit(1)
             .foregroundStyle(main ? .white : theme.ink)
+            .padding(.bottom, 1)
             .frame(maxWidth: .infinity).frame(height: 34)
             .background(main ? AnyShapeStyle(strong ? Theme.strong : Theme.warm) : AnyShapeStyle(theme.key), in: shape)
             .overlay(shape.fill((main ? Color.white : theme.ink).opacity(configuration.isPressed ? 0.16 : hovered ? 0.08 : 0)))

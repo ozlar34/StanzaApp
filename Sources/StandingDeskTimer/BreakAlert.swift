@@ -145,13 +145,14 @@ final class BreakAlertController {
         let others = preferences.otherScreens
         guard let first = activeScreen() ?? NSScreen.screens.first else { return }
         let rest = others == .free ? [] : NSScreen.screens.filter { $0 != first }
+        let entrance = fading && !reduceMotion
         screens = ([first] + rest).map { screen in
             let panel = BreakPanel(frame: screen.frame)
             panel.onKey = { [weak self] in self?.key($0) ?? false }
             panel.onKeyboardLost = { [weak self] in self?.hold.end(.escape) }
             let host: NSView = screen == first || others == .same
-                ? FirstClickHostingView(rootView: BreakScreen(model: self.screen, hold: hold, size: screen.frame.size, actions: actions))
-                : FirstClickHostingView(rootView: QuietScreen(model: self.screen, look: others, size: screen.frame.size))
+                ? FirstClickHostingView(rootView: BreakScreen(model: self.screen, hold: hold, size: screen.frame.size, actions: actions, entrance: entrance))
+                : FirstClickHostingView(rootView: QuietScreen(model: self.screen, look: others, size: screen.frame.size, entrance: entrance))
             host.frame = NSRect(origin: .zero, size: screen.frame.size)
             host.wantsLayer = true
             host.layer?.allowsGroupOpacity = true
