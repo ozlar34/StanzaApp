@@ -185,6 +185,8 @@ final class BreakHoldTests: XCTestCase {
         window.resignKey()
         XCTAssertFalse(hold.isHeld, "Another window took the keyboard, so the key-up would get lost")
 
+        // The keys above worked at once. The mouse waits for the buttons to come in.
+        try await Task.sleep(nanoseconds: UInt64(max(0, window.deafUntil.timeIntervalSinceNow) * 1e9))
         let skip = try XCTUnwrap(Screen.element("Skip break", in: window))
         try Screen.click(skip.center, in: window)
         XCTAssertFalse(hold.isHeld)
@@ -314,6 +316,8 @@ final class BreakHoldTests: XCTestCase {
         XCTAssertNotNil(Screen.element("Take a short walk", in: screen))
         XCTAssertNil(Screen.element("Undo break", in: screen))
         let five = try XCTUnwrap(Screen.element("Snooze for 5 minutes", in: screen)).center
+        // The mouse waits for the buttons to come in.
+        try await Task.sleep(nanoseconds: UInt64(max(0, screen.deafUntil.timeIntervalSinceNow) * 1e9))
         try Screen.mouse(.leftMouseDown, five, in: screen)
         wait(2.1)
         XCTAssertEqual(engine.state, .desk)
